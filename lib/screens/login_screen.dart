@@ -1,30 +1,10 @@
-import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:file_picker/file_picker.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../providers/auth_provider.dart';
-import '../services/api_service.dart';
-import '../services/backup_service.dart';
-import '../services/log_service.dart';
-import '../services/oidc_service.dart';
-import '../services/server_backend.dart';
-import '../services/settings_sync_service.dart';
 import '../services/user_account_service.dart';
-import 'bookorbit_set_password_screen.dart';
-import '../widgets/absorb_wave_icon.dart';
 import '../widgets/overlay_toast.dart';
-import '../widgets/setup_link_login.dart';
-import '../services/signed_out_playback.dart';
-import '../services/audio_player_service.dart';
-import '../main.dart' show applyTrustAllCerts, flatNotifier;
 import '../l10n/app_localizations.dart';
-import '../services/wording.dart';
 
 class LoginScreen extends StatefulWidget {
   final SavedAccount? prefillAccount;
@@ -39,1577 +19,736 @@ class LoginScreen extends StatefulWidget {
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
-class _LoginScreenState extends State<LoginScreen>
-    with SingleTickerProviderStateMixin {
+
+class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
-  final _serverController = TextEditingController();
-  final _usernameController = TextEditingController();
+  final _nameController = TextEditingController();
+  final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  final _apiKeyController = TextEditingController();
-  final _usernameFocus = FocusNode();
 
+  bool _isSignUp = false;
   bool _obscurePassword = true;
-  bool _obscureApiKey = true;
-  bool _isConnecting = false;
-  String _protocol = 'https://';
-  ServerBackend _backend = ServerBackend.audiobookshelf;
-
-  // Server validation state
-  bool _serverValid = false;
-  bool _serverChecking = false;
-  String? _serverError;
-  // Technical reason the last check failed (TLS, timeout, HTTP status, etc.),
-  // shown beneath the field so unreachable-in-app-but-fine-in-browser servers
-  // are diagnosable instead of just "could not reach server".
-  String? _serverErrorDetail;
-  Timer? _debounce;
-
-  // Login error
-  String? _loginError;
-
-  // OIDC state
-  OidcConfig? _oidcConfig;
-  bool _isOidcLoading = false;
-
-  // Custom headers (advanced)
-  bool _showAdvanced = false;
-  bool _trustAllCerts = false;
-  final List<(TextEditingController, TextEditingController)> _headerControllers = [];
-
-  // App version
-  String _appVersion = '';
+  bool _isLoading = false;
+  String? _errorMessage;
 
   late AnimationController _animController;
   late Animation<double> _fadeAnim;
-  late Animation<double> _slideAnim;
+  late Animation<Offset> _slideAnim;
+
+  // Selected language preference (SRS AUTH-11)
+  String _selectedLanguage = 'English';
 
   @override
   void initState() {
     super.initState();
     _animController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1200),
+      duration: const Duration(milliseconds: 900),
     );
     _fadeAnim = CurvedAnimation(
       parent: _animController,
-      curve: const Interval(0.0, 0.5, curve: Curves.easeOut),
+      curve: Curves.easeOut,
     );
-    _slideAnim = CurvedAnimation(
+    _slideAnim = Tween<Offset>(
+      begin: const Offset(0, 0.08),
+      end: Offset.zero,
+    ).animate(CurvedAnimation(
       parent: _animController,
-      curve: const Interval(0.3, 1.0, curve: Curves.easeOutCubic),
-    );
+      curve: Curves.easeOutCubic,
+    ));
     _animController.forward();
-    _serverController.addListener(_onServerChanged);
-    _loadVersion();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final auth = context.read<AuthProvider>();
-      final account = widget.prefillAccount;
-      if (account != null) {
-        _setInitialHeaders(account.customHeaders);
-        setState(() => _backend = account.backend);
-        _prefillLogin(account.serverUrl, account.username);
-        return;
-      }
-      final requestedServer = widget.prefillServerUrl;
-      if (requestedServer != null && requestedServer.isNotEmpty) {
-        _setInitialHeaders(auth.customHeaders);
-        _prefillLogin(requestedServer, '');
-        return;
-      }
-      final serverUrl = auth.serverUrl;
-      if (!auth.isAuthenticated && serverUrl != null && serverUrl.isNotEmpty) {
-        setState(() => _backend = auth.backend);
-        _prefillLogin(serverUrl, auth.username ?? '');
-      }
-    });
-  }
 
-  void _prefillLogin(String serverUrl, String username) {
-    final uri = Uri.tryParse(serverUrl);
-    final protocol = uri?.scheme == 'http' || uri?.scheme == 'https'
-        ? '${uri!.scheme}://'
-        : _protocol;
-    setState(() => _protocol = protocol);
-    _serverController.text = serverUrl.startsWith(protocol)
-        ? serverUrl.substring(protocol.length)
-        : serverUrl;
-    _usernameController.text = username;
-  }
-
-  void _setInitialHeaders(Map<String, String> headers) {
-    for (final (key, value) in _headerControllers) {
-      key.dispose();
-      value.dispose();
+    if (widget.prefillAccount != null) {
+      _emailController.text = widget.prefillAccount!.username;
     }
-    _headerControllers
-      ..clear()
-      ..addAll(headers.entries.map(
-        (entry) => (
-          TextEditingController(text: entry.key),
-          TextEditingController(text: entry.value),
-        ),
-      ));
-    if (headers.isNotEmpty) _showAdvanced = true;
-  }
-
-  Future<void> _loadVersion() async {
-    try {
-      final info = await PackageInfo.fromPlatform();
-      if (mounted) setState(() => _appVersion = 'v${info.version}');
-    } catch (_) {}
-    try {
-      final trust = await PlayerSettings.getTrustAllCerts();
-      if (mounted) setState(() => _trustAllCerts = trust);
-    } catch (_) {}
   }
 
   @override
   void dispose() {
-    _debounce?.cancel();
     _animController.dispose();
-    _serverController.dispose();
-    _usernameController.dispose();
+    _nameController.dispose();
+    _emailController.dispose();
     _passwordController.dispose();
-    _apiKeyController.dispose();
-    _usernameFocus.dispose();
-    for (final (k, v) in _headerControllers) { k.dispose(); v.dispose(); }
-    OidcService().cancel();
     super.dispose();
   }
 
-  String _lastValidatedServer = '';
-
-  /// Re-trigger server validation when custom headers change.
-  void _revalidateServer() {
-    if (_serverController.text.trim().isEmpty) return;
-    _lastValidatedServer = ''; // Force re-check
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 800), () => _checkServer());
-  }
-
-  void _onServerChanged() {
-    final text = _serverController.text.trim();
-    if (text.isEmpty) {
-      setState(() {
-        _serverValid = false;
-        _serverChecking = false;
-        _serverError = null;
-        _serverErrorDetail = null;
-        _lastValidatedServer = '';
-      });
-      _debounce?.cancel();
-      return;
-    }
-
-    // Only invalidate if the server text actually changed from what we validated
-    final cleanUrl = text.replaceAll(RegExp(r'^https?://'), '');
-    final fullUrl = '$_protocol$cleanUrl';
-    if (fullUrl != _lastValidatedServer) {
-      setState(() {
-        _serverValid = false;
-        _serverChecking = true;
-        _serverError = null;
-      });
-    } else {
-      // Same server, just re-checking — keep fields visible
-      setState(() {
-        _serverChecking = true;
-        _serverError = null;
-      });
-    }
-
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 800), () => _checkServer());
-  }
-
-  Map<String, String> _collectHeaders() {
-    final headers = <String, String>{};
-    for (final (keyCtrl, valCtrl) in _headerControllers) {
-      final k = keyCtrl.text.trim();
-      final v = valCtrl.text.trim();
-      if (k.isNotEmpty && v.isNotEmpty) headers[k] = v;
-    }
-    return headers;
-  }
-
-  Future<void> _checkServer() async {
-    final text = _serverController.text.trim();
-    if (text.isEmpty) return;
-
-    final cleanUrl = text.replaceAll(RegExp(r'^https?://'), '');
-    final fullUrl = '$_protocol$cleanUrl';
-
-    try {
-      final headers = _collectHeaders();
-      final backend = _backend;
-      final result = await ApiService.pingServerDetailed(
-        fullUrl,
-        customHeaders: headers,
-        backend: backend,
-      );
-      final ok = result.ok;
-      if (!mounted) return;
-      if (_serverController.text.trim() != text || _backend != backend) return;
-
-      setState(() {
-        _serverChecking = false;
-        _serverValid = ok;
-        _serverError = ok ? null : AppLocalizations.of(context)!.loginCouldNotReachServer;
-        _serverErrorDetail = ok ? null : result.detail;
-        if (ok) {
-          _lastValidatedServer = fullUrl;
-        } else {
-          _oidcConfig = null;
-          _lastValidatedServer = '';
-        }
-      });
-
-      if (ok) {
-        // Also check if OIDC is available
-        final check = backend.isBookOrbit
-            ? OidcService.checkBookOrbitOidc(fullUrl, customHeaders: headers)
-            : OidcService.checkOidcEnabled(fullUrl, customHeaders: headers);
-        check.then((config) {
-          if (mounted && _serverController.text.trim() == text && _backend == backend) {
-            setState(() => _oidcConfig = config);
-          }
-        });
-
-        // Don't auto-focus — user may still be typing IP:port
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _serverChecking = false;
-        _serverValid = false;
-        _serverError = AppLocalizations.of(context)!.loginCouldNotReachServer;
-        _serverErrorDetail = e.toString();
-        _oidcConfig = null;
-      });
-    }
-  }
-
-  Future<void> _handleLogin() async {
-    final apiKey = _apiKeyController.text.trim();
-
-    if (_backend.isBookOrbit && BookOrbitApiService.passwordLink(apiKey) != null) {
-      final link = Uri.parse(apiKey);
-      _apiKeyController.clear();
-      setState(() {});
-      final signedIn = await handleSetupLinkLogin(context, link, customHeaders: _collectHeaders());
-      if (signedIn && mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
-      return;
-    }
-
-    // A magic link carries its server, so an empty address can come from it.
-    final linkServer = _backend.isBookOrbit && _serverController.text.trim().isEmpty
-        ? BookOrbitApiService.serverFromMagicLink(apiKey)
-        : null;
-    if (linkServer != null) {
-      setState(() {
-        _protocol = '${linkServer.scheme}://';
-        _serverController.text = linkServer.toString().replaceFirst(RegExp(r'^https?://'), '');
-        _serverValid = false;
-      });
-    }
-
-    // Skip form validation when an API key is supplied — the username
-    // field's required-validator would otherwise block the submit.
-    if (apiKey.isEmpty && !_formKey.currentState!.validate()) return;
-
-    // Validate server first if not yet checked
-    if (!_serverValid) {
-      await _checkServer();
-      if (!_serverValid) {
-        setState(() => _loginError = _serverError ?? AppLocalizations.of(context)!.loginCouldNotReachServer);
-        return;
-      }
-    }
-
+  Future<void> _handlePrimaryAction() async {
+    if (!_formKey.currentState!.validate()) return;
     setState(() {
-      _isConnecting = true;
-      _loginError = null;
+      _isLoading = true;
+      _errorMessage = null;
     });
 
     final auth = context.read<AuthProvider>();
-    final serverText = _serverController.text.trim();
-    final cleanUrl = serverText.replaceAll(RegExp(r'^https?://'), '');
-    final fullUrl = '$_protocol$cleanUrl';
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+    final name = _nameController.text.trim();
 
-    final headers = _collectHeaders();
-
-    final success = apiKey.isNotEmpty && _backend.isBookOrbit
-        ? await auth.login(
-            serverUrl: fullUrl,
-            username: '',
-            password: '',
-            customHeaders: headers,
-            backend: _backend,
-            magicLink: apiKey,
-            l: AppLocalizations.of(context),
-          )
-        : apiKey.isNotEmpty
-        ? await auth.loginWithApiKey(
-            serverUrl: fullUrl,
-            apiKey: apiKey,
-            customHeaders: headers,
-            backend: _backend,
-            l: AppLocalizations.of(context),
-          )
-        : await auth.login(
-            serverUrl: fullUrl,
-            username: _usernameController.text.trim(),
-            password: _passwordController.text,
-            customHeaders: headers,
-            backend: _backend,
-            l: AppLocalizations.of(context),
-          );
-
-    if (mounted) {
-      setState(() => _isConnecting = false);
-
-      if (!success && auth.needsNewBookOrbitPassword) {
-        final signedIn = await Navigator.of(context).push<bool>(MaterialPageRoute(
-          builder: (_) => BookOrbitSetPasswordScreen.replaceStarting(
-            serverUrl: fullUrl,
-            username: _usernameController.text.trim(),
-            currentPassword: _passwordController.text,
-            customHeaders: headers,
-          ),
-        ));
-        if (!mounted) return;
-        if (signedIn == true) {
-          _passwordController.clear();
-          if (Navigator.of(context).canPop()) Navigator.of(context).pop();
-        } else {
-          setState(() => _loginError = auth.errorMessage ?? AppLocalizations.of(context)!.loginFailed);
-        }
-      } else if (!success) {
-        setState(() {
-          _loginError = auth.errorMessage ?? AppLocalizations.of(context)!.loginFailed;
-        });
+    try {
+      final bool success;
+      if (_isSignUp) {
+        success = await auth.register(
+          name: name,
+          email: email,
+          password: password,
+        );
       } else {
-        TextInput.finishAutofillContext();
-        FocusManager.instance.primaryFocus?.unfocus();
+        success = await auth.login(
+          serverUrl: AuthProvider.defaultApiUrl,
+          username: email,
+          password: password,
+          l: AppLocalizations.of(context),
+        );
+      }
+
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+
+      if (success) {
         if (Navigator.of(context).canPop()) {
-          // If pushed as a route (e.g. Add Account), pop back
           Navigator.of(context).pop();
         }
+      } else {
+        setState(() {
+          _errorMessage = auth.errorMessage ?? 'Authentication failed. Please try again.';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'An error occurred: $e';
+        });
       }
     }
   }
 
-  Future<void> _handleOidcLogin() async {
-    if (!_serverValid) return;
+  void _handleGuestAccess() {
+    context.read<AuthProvider>().continueAsGuest();
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+  }
 
+  Future<void> _handleSocialLogin(String provider) async {
     setState(() {
-      _isOidcLoading = true;
-      _loginError = null;
+      _isLoading = true;
+      _errorMessage = null;
     });
 
-    final serverText = _serverController.text.trim();
-    final cleanUrl = serverText.replaceAll(RegExp(r'^https?://'), '');
-    final fullUrl = '$_protocol$cleanUrl';
-
-    final headers = _collectHeaders();
-    final oidc = OidcService();
-    BookOrbitOidcProvider? provider;
-    if (_backend.isBookOrbit) {
-      final providers = _oidcConfig?.bookOrbitProviders ?? const <BookOrbitOidcProvider>[];
-      provider = providers.length == 1 ? providers.single : await _pickOidcProvider(providers);
-      if (!mounted) return;
-      if (provider == null) {
-        setState(() => _isOidcLoading = false);
-        return;
-      }
-    }
-    final callbackUri = provider != null
-        ? await oidc.startBookOrbitLogin(fullUrl, provider, customHeaders: headers)
-        : await oidc.startLogin(fullUrl, customHeaders: headers);
-    if (callbackUri == null) {
-      if (!mounted) return;
-      // Quiet path: user just dismissed the popup. Don't surface an error.
-      if (oidc.lastWasUserCancel) {
-        setState(() => _isOidcLoading = false);
-        return;
-      }
-      final base = AppLocalizations.of(context)!.loginSsoFailed;
-      final detail = oidc.lastError;
-      setState(() {
-        _isOidcLoading = false;
-        _loginError = detail != null ? '$base\n\n$detail' : base;
-      });
-      return;
-    }
-
-    final result = provider != null
-        ? await oidc.handleBookOrbitCallback(callbackUri)
-        : await oidc.handleCallback(callbackUri);
-    if (result != null && mounted) {
-      FocusManager.instance.primaryFocus?.unfocus();
+    try {
       final auth = context.read<AuthProvider>();
-      final success = await auth.loginWithOidc(
-        serverUrl: fullUrl,
-        result: result,
-        customHeaders: headers,
-        backend: provider != null ? ServerBackend.bookorbit : ServerBackend.audiobookshelf,
-        l: AppLocalizations.of(context),
+      await auth.loginWithSocial(
+        provider: provider,
+        displayName: provider == 'google' ? 'Google Listener' : 'Apple Listener',
       );
-      if (mounted) {
-        setState(() => _isOidcLoading = false);
-        if (!success) {
-          setState(() => _loginError = auth.errorMessage ?? AppLocalizations.of(context)!.loginSsoFailed);
-        } else if (Navigator.of(context).canPop()) {
-          Navigator.of(context).pop();
-        }
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
       }
-    } else if (mounted) {
-      final base = AppLocalizations.of(context)!.loginSsoAuthFailed;
-      final detail = oidc.lastError;
-      setState(() {
-        _isOidcLoading = false;
-        _loginError = detail != null ? '$base\n\n$detail' : base;
-      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'Could not sign in with $provider';
+        });
+      }
     }
   }
 
-  Future<BookOrbitOidcProvider?> _pickOidcProvider(List<BookOrbitOidcProvider> providers) {
-    if (providers.isEmpty) return Future.value(null);
-    final l = AppLocalizations.of(context)!;
-    return showDialog<BookOrbitOidcProvider>(
+  void _showForgotPasswordDialog() {
+    final emailCtrl = TextEditingController(text: _emailController.text);
+    showDialog(
       context: context,
-      builder: (ctx) => SimpleDialog(
-        title: Text(l.loginChooseSsoProvider),
-        children: [
-          for (final p in providers)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(ctx, p),
-              child: Text(p.displayName),
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reset Password'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Enter your email or phone number and we will send you a verification code to reset your password.',
+              style: TextStyle(fontSize: 13),
             ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: emailCtrl,
+              keyboardType: TextInputType.emailAddress,
+              decoration: InputDecoration(
+                hintText: 'Email or Mobile Number',
+                prefixIcon: const Icon(Icons.alternate_email_rounded, size: 20),
+                filled: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              showOverlayToast(
+                context,
+                'Password reset code sent to ${emailCtrl.text.trim().isNotEmpty ? emailCtrl.text.trim() : 'your contact'}',
+                icon: Icons.check_circle_outline_rounded,
+              );
+            },
+            child: const Text('Send Code'),
+          ),
         ],
       ),
     );
   }
 
-  String _oidcButtonText(AppLocalizations l) {
-    final providers = _oidcConfig!.bookOrbitProviders;
-    if (providers.isEmpty) return _oidcConfig!.buttonText;
-    return providers.length == 1
-        ? l.loginSignInWithProvider(providers.single.displayName)
-        : l.loginSignInWithSso;
+  void _showLanguagePicker() {
+    final languages = ['English', 'தமிழ் (Tamil)', 'മലയാളം (Malayalam)', 'हिंदी (Hindi)', 'తెలుగు (Telugu)', 'ಕನ್ನಡ (Kannada)'];
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
+              child: Text(
+                'Select Listening & App Language',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+            const Divider(),
+            ...languages.map((lang) => ListTile(
+              title: Text(lang),
+              trailing: _selectedLanguage == lang ? Icon(Icons.check_rounded, color: Theme.of(context).colorScheme.primary) : null,
+              onTap: () {
+                setState(() => _selectedLanguage = lang);
+                Navigator.pop(ctx);
+              },
+            )),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final l = AppLocalizations.of(context)!;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      resizeToAvoidBottomInset: true,
-      body: Container(
-        decoration: flatNotifier.value ? null : BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            stops: const [0.0, 0.4, 0.7, 1.0],
-            colors: [
-              cs.primary.withValues(alpha: 0.15),
-              cs.primary.withValues(alpha: 0.05),
-              cs.surface,
-              cs.surface,
-            ],
-          ),
-        ),
-        child: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, constraints) => SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: constraints.maxHeight - 48),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min,
-                children: [
-                  // ── Logo + Tagline ──
-                  FadeTransition(
-                    opacity: _fadeAnim,
-                    child: Column(
-                      children: [
-                        // Wave icon with glow
-                        Container(
-                          width: 100,
-                          height: 100,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            boxShadow: [
-                              BoxShadow(
-                                color: cs.primary.withValues(alpha: 0.3),
-                                blurRadius: 40,
-                                spreadRadius: 8,
-                              ),
-                            ],
-                          ),
-                          child: Container(
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: cs.primary.withValues(alpha: 0.1),
-                              border: Border.all(
-                                color: cs.primary.withValues(alpha: 0.15),
-                                width: 1.5,
-                              ),
-                            ),
-                            child: Center(
-                              child: AbsorbWaveIcon(
-                                size: 44,
-                                color: cs.primary,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 28),
-                        Text(
-                          l.appTitle,
-                          style: tt.headlineMedium?.copyWith(
-                            fontWeight: FontWeight.w200,
-                            color: cs.onSurface,
-                            letterSpacing: 10,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Text(
-                          Wording.of(context).loginTagline,
-                          style: tt.bodyLarge?.copyWith(
-                            color: cs.onSurfaceVariant.withValues(alpha: 0.6),
-                            fontWeight: FontWeight.w400,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 40),
-
-                  // ── Glass form card ──
-                  SlideTransition(
-                    position: Tween<Offset>(
-                      begin: const Offset(0, 0.12),
-                      end: Offset.zero,
-                    ).animate(_slideAnim),
-                    child: FadeTransition(
-                      opacity: _slideAnim,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(24),
-                        child: BackdropFilter(
-                          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                          child: Container(
-                            padding: const EdgeInsets.all(24),
-                            decoration: BoxDecoration(
-                              color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
-                              borderRadius: BorderRadius.circular(24),
-                              border: Border.all(
-                                color: cs.outlineVariant.withValues(alpha: 0.15),
-                              ),
-                            ),
-                            child: Form(
-                              key: _formKey,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  // Section label
-                                  Padding(
-                                    padding: const EdgeInsets.only(left: 4, bottom: 16),
-                                    child: Text(
-                                      l.loginConnectToServer,
-                                      style: tt.titleSmall?.copyWith(
-                                        color: cs.onSurfaceVariant.withValues(alpha: 0.7),
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ),
-
-                                  if (context.watch<AuthProvider>().isSignedOut) ...[
-                                    _buildSignedOutSyncNote(cs),
-                                    const SizedBox(height: 12),
-                                  ],
-                                  _buildBackendPicker(cs),
-                                  if (_backend.isBookOrbit) ...[
-                                    const SizedBox(height: 10),
-                                    _buildBookOrbitNotice(cs),
-                                  ],
-                                  const SizedBox(height: 14),
-
-                                  _buildInputField(
-                                    controller: _serverController,
-                                    label: l.loginServerAddress,
-                                    hint: l.loginServerHint,
-                                    helperText: l.loginServerHelper,
-                                    keyboardType: TextInputType.url,
-                                    textInputAction: TextInputAction.next,
-                                    onFieldSubmitted: (_) {
-                                      if (!_serverValid && !_serverChecking) {
-                                        _checkServer().then((_) {
-                                          if (mounted && _serverValid) _usernameFocus.requestFocus();
-                                        });
-                                      } else if (_serverValid) {
-                                        _usernameFocus.requestFocus();
-                                      }
-                                    },
-                                    cs: cs,
-                                    prefixIcon: Padding(
-                                      padding: const EdgeInsets.only(left: 8),
-                                      child: DropdownButtonHideUnderline(
-                                        child: DropdownButton<String>(
-                                          value: _protocol,
-                                          isDense: true,
-                                          style: TextStyle(
-                                            color: cs.primary,
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                          items: const [
-                                            DropdownMenuItem(
-                                              value: 'https://',
-                                              child: Text('https://'),
-                                            ),
-                                            DropdownMenuItem(
-                                              value: 'http://',
-                                              child: Text('http://'),
-                                            ),
-                                          ],
-                                          onChanged: (v) {
-                                            if (v != null) {
-                                              setState(() {
-                                                _protocol = v;
-                                                _serverValid = false;
-                                              });
-                                              _onServerChanged();
-                                            }
-                                          },
-                                        ),
-                                      ),
-                                    ),
-                                    suffixIcon: _serverChecking
-                                        ? const Padding(
-                                            padding: EdgeInsets.all(14),
-                                            child: SizedBox(
-                                              width: 18, height: 18,
-                                              child: CircularProgressIndicator(strokeWidth: 2),
-                                            ),
-                                          )
-                                        : _serverValid
-                                            ? Icon(Icons.check_circle_rounded,
-                                                color: Colors.green.shade400, size: 22)
-                                            : _serverError != null
-                                                ? Icon(Icons.error_outline_rounded,
-                                                    color: cs.error, size: 22)
-                                                : null,
-                                    borderColor: _serverValid
-                                        ? Colors.green.shade400.withValues(alpha: 0.4)
-                                        : _serverError != null
-                                            ? cs.error.withValues(alpha: 0.4)
-                                            : null,
-                                    errorText: _serverError,
-                                  ),
-
-                                  if (_serverErrorDetail != null) ...[
-                                    const SizedBox(height: 6),
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                                      child: Text(
-                                        _serverErrorDetail!,
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: cs.onSurfaceVariant.withValues(alpha: 0.6),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-
-                                  // Advanced: Custom Headers — must be before server validation
-                                  const SizedBox(height: 8),
-                                  GestureDetector(
-                                    onTap: () => setState(() => _showAdvanced = !_showAdvanced),
-                                    child: Row(
-                                      children: [
-                                        Icon(_showAdvanced ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-                                          size: 18, color: cs.onSurfaceVariant.withValues(alpha: 0.5)),
-                                        const SizedBox(width: 4),
-                                        Text(l.loginAdvanced, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant.withValues(alpha: 0.5))),
-                                      ],
-                                    ),
-                                  ),
-                                  if (_showAdvanced) ...[
-                                    const SizedBox(height: 8),
-                                    Text(l.loginCustomHttpHeaders, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cs.onSurfaceVariant.withValues(alpha: 0.7))),
-                                    const SizedBox(height: 4),
-                                    Text(l.loginCustomHeadersDescription,
-                                      style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant.withValues(alpha: 0.4))),
-                                    const SizedBox(height: 8),
-                                    ..._headerControllers.asMap().entries.map((entry) {
-                                      final i = entry.key;
-                                      final (keyCtrl, valCtrl) = entry.value;
-                                      return Padding(
-                                        padding: const EdgeInsets.only(bottom: 8),
-                                        child: Row(
-                                          children: [
-                                            Expanded(
-                                              flex: 2,
-                                              child: TextField(
-                                                controller: keyCtrl,
-                                                style: TextStyle(fontSize: 13, color: cs.onSurface),
-                                                onChanged: (_) => _revalidateServer(),
-                                                decoration: InputDecoration(
-                                                  hintText: l.loginHeaderName,
-                                                  hintStyle: TextStyle(color: cs.onSurfaceVariant.withValues(alpha: 0.3), fontSize: 13),
-                                                  filled: true,
-                                                  fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.5),
-                                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
-                                                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Expanded(
-                                              flex: 3,
-                                              child: TextField(
-                                                controller: valCtrl,
-                                                style: TextStyle(fontSize: 13, color: cs.onSurface),
-                                                onChanged: (_) => _revalidateServer(),
-                                                decoration: InputDecoration(
-                                                  hintText: l.loginHeaderValue,
-                                                  hintStyle: TextStyle(color: cs.onSurfaceVariant.withValues(alpha: 0.3), fontSize: 13),
-                                                  filled: true,
-                                                  fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.5),
-                                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
-                                                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 4),
-                                            GestureDetector(
-                                              onTap: () {
-                                                setState(() {
-                                                  _headerControllers[i].$1.dispose();
-                                                  _headerControllers[i].$2.dispose();
-                                                  _headerControllers.removeAt(i);
-                                                });
-                                                _revalidateServer();
-                                              },
-                                              child: Icon(Icons.close_rounded, size: 18, color: cs.error.withValues(alpha: 0.6)),
-                                            ),
-                                          ],
-                                        ),
-                                      );
-                                    }),
-                                    GestureDetector(
-                                      onTap: () => setState(() {
-                                        _headerControllers.add((TextEditingController(), TextEditingController()));
-                                      }),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(vertical: 8),
-                                        child: Row(
-                                          mainAxisAlignment: MainAxisAlignment.center,
-                                          children: [
-                                            Icon(Icons.add_rounded, size: 16, color: cs.primary),
-                                            const SizedBox(width: 4),
-                                            Text(l.loginAddHeader, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: cs.primary)),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    const Divider(height: 1),
-                                    const SizedBox(height: 4),
-                                    Text(l.loginSelfSignedCertificates, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cs.onSurfaceVariant.withValues(alpha: 0.7))),
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            l.loginTrustAllCertificates,
-                                            style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant.withValues(alpha: 0.4)),
-                                          ),
-                                        ),
-                                        Transform.scale(
-                                          scale: 0.8,
-                                          child: Switch(
-                                            value: _trustAllCerts,
-                                            onChanged: (v) async {
-                                              setState(() => _trustAllCerts = v);
-                                              await PlayerSettings.setTrustAllCerts(v);
-                                              applyTrustAllCerts(v);
-                                              _revalidateServer();
-                                            },
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 8),
-                                    const Divider(height: 1),
-                                    const SizedBox(height: 8),
-                                    Text(_backend.isBookOrbit ? l.loginMagicLink : l.loginApiKey, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cs.onSurfaceVariant.withValues(alpha: 0.7))),
-                                    const SizedBox(height: 4),
-                                    Text(_backend.isBookOrbit ? l.loginMagicLinkDescription : l.loginApiKeyDescription,
-                                      style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant.withValues(alpha: 0.4))),
-                                    const SizedBox(height: 8),
-                                    TextField(
-                                      controller: _apiKeyController,
-                                      obscureText: _obscureApiKey,
-                                      autocorrect: false,
-                                      enableSuggestions: false,
-                                      style: TextStyle(fontSize: 13, color: cs.onSurface),
-                                      onChanged: (_) => setState(() {}),
-                                      decoration: InputDecoration(
-                                        hintText: _backend.isBookOrbit ? l.loginMagicLink : l.loginApiKey,
-                                        hintStyle: TextStyle(color: cs.onSurfaceVariant.withValues(alpha: 0.3), fontSize: 13),
-                                        filled: true,
-                                        fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.5),
-                                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
-                                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                        prefixIcon: Icon(Icons.vpn_key_rounded, size: 18, color: cs.onSurfaceVariant.withValues(alpha: 0.5)),
-                                        suffixIcon: IconButton(
-                                          icon: Icon(
-                                            _obscureApiKey ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                                            size: 18,
-                                            color: cs.onSurfaceVariant.withValues(alpha: 0.5),
-                                          ),
-                                          onPressed: () => setState(() => _obscureApiKey = !_obscureApiKey),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-
-                                  // Credentials — always visible
-                                  _buildCredentialFields(cs, tt),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-
-                  if (SignedOutPlayback.available && !context.watch<AuthProvider>().isSignedOut) ...[
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 48,
-                      child: FilledButton.tonalIcon(
-                        key: const Key('play-downloads-signed-out'),
-                        icon: const Icon(Icons.download_done_rounded),
-                        label: Text(l.loginPlayDownloads),
-                        style: FilledButton.styleFrom(
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        onPressed: () {
-                          final account = SignedOutPlayback.expiredAccount();
-                          if (account != null) {
-                            context.read<AuthProvider>().continueSignedOut(account);
-                          }
-                        },
-                      ),
-                    ),
+      backgroundColor: cs.surface,
+      body: Stack(
+        children: [
+          // Ambient background glow spheres
+          Positioned(
+            top: -100,
+            right: -80,
+            width: 380,
+            height: 380,
+            child: Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    cs.primary.withValues(alpha: isDark ? 0.30 : 0.15),
+                    cs.primary.withValues(alpha: 0.0),
                   ],
-
-                  // ── Version + Restore pill ──
-                  const SizedBox(height: 32),
-                  FadeTransition(
-                    opacity: _fadeAnim,
-                    child: Column(
-                      children: [
-                        Text(
-                          _appVersion,
-                          style: tt.labelSmall?.copyWith(
-                            color: cs.onSurfaceVariant.withValues(alpha: 0.3),
-                            letterSpacing: 1,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Wrap(
-                          alignment: WrapAlignment.center,
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            ActionChip(
-                              avatar: Icon(Icons.restore_rounded, size: 16,
-                                color: cs.onSurfaceVariant.withValues(alpha: 0.6)),
-                              label: Text(l.loginRestoreFromBackup,
-                                style: tt.labelSmall?.copyWith(
-                                  color: cs.onSurfaceVariant.withValues(alpha: 0.6),
-                                )),
-                              backgroundColor: cs.surfaceContainerHighest.withValues(alpha: 0.3),
-                              side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.15)),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              onPressed: _restoreFromBackup,
-                            ),
-                            ActionChip(
-                              key: const Key('paste-login-link'),
-                              avatar: Icon(Icons.content_paste_rounded, size: 16,
-                                color: cs.onSurfaceVariant.withValues(alpha: 0.6)),
-                              label: Text(l.loginPasteLink,
-                                style: tt.labelSmall?.copyWith(
-                                  color: cs.onSurfaceVariant.withValues(alpha: 0.6),
-                                )),
-                              backgroundColor: cs.surfaceContainerHighest.withValues(alpha: 0.3),
-                              side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.15)),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              onPressed: _pasteLoginLink,
-                            ),
-                          ],
-                        )
-                      ],
-                    ),
-                  ),
-
-                  // ── Saved accounts quick-switch ──
-                  _buildSavedAccounts(cs, tt),
-                ],
+                ),
               ),
             ),
           ),
-        ),
-      ),
-    ),
-    );
-  }
-
-  /// Signing back in after the session ended: say which account the
-  /// listening done since then belongs to, since only that one sends it up.
-  Widget _buildSignedOutSyncNote(ColorScheme cs) {
-    final l = AppLocalizations.of(context)!;
-    final tt = Theme.of(context).textTheme;
-    final auth = context.read<AuthProvider>();
-    final server = (auth.serverUrl ?? '')
-        .replaceAll(RegExp(r'^https?://'), '')
-        .replaceAll(RegExp(r'/+$'), '');
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: cs.primary.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: cs.primary.withValues(alpha: 0.25)),
-      ),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(Icons.sync_rounded, size: 18, color: cs.primary),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            l.signedOutSyncNote(auth.username ?? '', server),
-            style: tt.bodySmall?.copyWith(color: cs.onSurface, height: 1.4),
-          ),
-        ),
-      ]),
-    );
-  }
-
-  /// BookOrbit support is new; say so before anyone signs in.
-  Widget _buildBookOrbitNotice(ColorScheme cs) {
-    final l = AppLocalizations.of(context)!;
-    final tt = Theme.of(context).textTheme;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-      decoration: BoxDecoration(
-        color: cs.error.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: cs.error.withValues(alpha: 0.3)),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(l.loginBookOrbitPreview, style: tt.bodySmall?.copyWith(color: cs.error, height: 1.4)),
-        Wrap(children: [
-          TextButton.icon(
-            onPressed: () => launchUrl(
-              Uri.parse('https://github.com/pounat/absorb'),
-              mode: LaunchMode.externalApplication,
-            ),
-            icon: const Icon(Icons.code_rounded, size: 16),
-            label: const Text('GitHub'),
-            style: TextButton.styleFrom(
-              foregroundColor: cs.error,
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-            ),
-          ),
-          TextButton.icon(
-            onPressed: () => LogService().contactEmail(),
-            icon: const Icon(Icons.email_outlined, size: 16),
-            label: Text(l.contact),
-            style: TextButton.styleFrom(
-              foregroundColor: cs.error,
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-            ),
-          ),
-          TextButton.icon(
-            onPressed: () => launchUrl(
-              Uri.parse('https://discord.gg/bwH6hdvzZ4'),
-              mode: LaunchMode.externalApplication,
-            ),
-            icon: const Icon(Icons.discord, size: 16),
-            label: Text(l.joinDiscord),
-            style: TextButton.styleFrom(
-              foregroundColor: cs.error,
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-            ),
-          ),
-        ]),
-      ]),
-    );
-  }
-
-  Widget _buildBackendPicker(ColorScheme cs) {
-    return Semantics(
-      label: AppLocalizations.of(context)!.loginServerType,
-      child: SizedBox(
-        width: double.infinity,
-        child: SegmentedButton<ServerBackend>(
-          key: const Key('login-backend-picker'),
-          showSelectedIcon: false,
-          style: SegmentedButton.styleFrom(
-            visualDensity: VisualDensity.compact,
-            textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-          ),
-          segments: [
-            for (final b in ServerBackend.values)
-              ButtonSegment(value: b, label: Text(b.displayName)),
-          ],
-          selected: {_backend},
-          onSelectionChanged: _isConnecting || _isOidcLoading
-              ? null
-              : (selection) {
-                  final picked = selection.first;
-                  if (picked == _backend) return;
-                  setState(() {
-                    _backend = picked;
-                    _oidcConfig = null;
-                    _loginError = null;
-                    _apiKeyController.clear();
-                  });
-                  _revalidateServer();
-                },
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSavedAccounts(ColorScheme cs, TextTheme tt) {
-    final accounts = UserAccountService().accounts;
-    if (accounts.isEmpty) return const SizedBox.shrink();
-    final l = AppLocalizations.of(context)!;
-
-    return FadeTransition(
-      opacity: _fadeAnim,
-      child: Padding(
-        padding: const EdgeInsets.only(top: 32),
-        child: Column(
-          children: [
-            Row(
-              children: [
-                Expanded(child: Divider(color: cs.outlineVariant.withValues(alpha: 0.15))),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  child: Text(l.loginSavedAccounts,
-                    style: tt.bodySmall?.copyWith(
-                      color: cs.onSurfaceVariant.withValues(alpha: 0.4))),
+          Positioned(
+            bottom: -60,
+            left: -80,
+            width: 340,
+            height: 340,
+            child: Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    cs.secondary.withValues(alpha: isDark ? 0.25 : 0.12),
+                    cs.secondary.withValues(alpha: 0.0),
+                  ],
                 ),
-                Expanded(child: Divider(color: cs.outlineVariant.withValues(alpha: 0.15))),
-              ],
+              ),
             ),
-            const SizedBox(height: 12),
-            ...accounts.map((account) {
-              final host = account.serverUrl
-                  .replaceAll(RegExp(r'^https?://'), '')
-                  .replaceAll(RegExp(r'/+$'), '');
-              final shortUrl = account.backend.isBookOrbit
-                  ? '$host - ${account.backend.displayName}'
-                  : host;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Material(
-                  color: cs.surface.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(14),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () => _quickSwitch(account),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      child: Row(
+          ),
+          // Main content
+          SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+                child: FadeTransition(
+                  opacity: _fadeAnim,
+                  child: SlideTransition(
+                    position: _slideAnim,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 440),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          CircleAvatar(
-                            radius: 18,
-                            backgroundColor: cs.primary.withValues(alpha: 0.15),
-                            child: Text(
-                              account.username.isNotEmpty
-                                  ? account.username[0].toUpperCase()
-                                  : '?',
-                              style: TextStyle(
-                                color: cs.primary,
-                                fontWeight: FontWeight.w600,
+                          // Language Switcher Chip (Top Right)
+                          Align(
+                            alignment: Alignment.topRight,
+                            child: ActionChip(
+                              avatar: Icon(Icons.language_rounded, size: 16, color: cs.primary),
+                              label: Text(
+                                _selectedLanguage.split(' ').first,
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cs.primary),
+                              ),
+                              side: BorderSide(color: cs.primary.withValues(alpha: 0.3)),
+                              backgroundColor: cs.primary.withValues(alpha: 0.08),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                              onPressed: _showLanguagePicker,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+
+                          // Brand Logo & Glow
+                          Container(
+                            width: 76,
+                            height: 76,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [
+                                  cs.primary,
+                                  cs.tertiary,
+                                ],
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: cs.primary.withValues(alpha: 0.40),
+                                  blurRadius: 28,
+                                  spreadRadius: -2,
+                                  offset: const Offset(0, 8),
+                                ),
+                              ],
+                            ),
+                            child: const Center(
+                              child: Icon(
+                                Icons.auto_stories_rounded,
+                                size: 38,
+                                color: Colors.white,
                               ),
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                          const SizedBox(height: 16),
+
+                          // App Title & Tagline
+                          Text(
+                            'Listenly',
+                            style: tt.headlineMedium?.copyWith(
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.5,
+                              color: cs.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'AI-Powered Audiobooks & Audio Learning',
+                            style: tt.bodyMedium?.copyWith(
+                              color: cs.onSurfaceVariant.withValues(alpha: 0.8),
+                              letterSpacing: 0.2,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 28),
+
+                          // Auth Mode Tab Switcher (Sign In vs Create Account)
+                          Container(
+                            height: 46,
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: cs.onSurface.withValues(alpha: 0.06),
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(color: cs.onSurface.withValues(alpha: 0.08)),
+                            ),
+                            child: Row(
                               children: [
-                                Text(account.username,
-                                  style: tt.bodyMedium?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                    color: cs.onSurface)),
-                                Text(shortUrl,
-                                  style: tt.labelSmall?.copyWith(
-                                    color: cs.onSurfaceVariant.withValues(alpha: 0.5)),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis),
+                                Expanded(
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => setState(() {
+                                      _isSignUp = false;
+                                      _errorMessage = null;
+                                    }),
+                                    child: AnimatedContainer(
+                                      duration: const Duration(milliseconds: 200),
+                                      decoration: BoxDecoration(
+                                        color: !_isSignUp ? cs.surface : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(20),
+                                        boxShadow: !_isSignUp
+                                            ? [
+                                                BoxShadow(
+                                                  color: Colors.black.withValues(alpha: 0.08),
+                                                  blurRadius: 8,
+                                                  offset: const Offset(0, 2),
+                                                ),
+                                              ]
+                                            : null,
+                                      ),
+                                      child: Center(
+                                        child: Text(
+                                          'Sign In',
+                                          style: TextStyle(
+                                            fontWeight: !_isSignUp ? FontWeight.w700 : FontWeight.w500,
+                                            color: !_isSignUp ? cs.primary : cs.onSurfaceVariant,
+                                            fontSize: 14,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => setState(() {
+                                      _isSignUp = true;
+                                      _errorMessage = null;
+                                    }),
+                                    child: AnimatedContainer(
+                                      duration: const Duration(milliseconds: 200),
+                                      decoration: BoxDecoration(
+                                        color: _isSignUp ? cs.surface : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(20),
+                                        boxShadow: _isSignUp
+                                            ? [
+                                                BoxShadow(
+                                                  color: Colors.black.withValues(alpha: 0.08),
+                                                  blurRadius: 8,
+                                                  offset: const Offset(0, 2),
+                                                ),
+                                              ]
+                                            : null,
+                                      ),
+                                      child: Center(
+                                        child: Text(
+                                          'Create Account',
+                                          style: TextStyle(
+                                            fontWeight: _isSignUp ? FontWeight.w700 : FontWeight.w500,
+                                            color: _isSignUp ? cs.primary : cs.onSurfaceVariant,
+                                            fontSize: 14,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ],
                             ),
                           ),
-                          Icon(Icons.arrow_forward_ios_rounded,
-                            size: 14, color: cs.onSurfaceVariant.withValues(alpha: 0.3)),
+                          const SizedBox(height: 24),
+
+                          // Glassmorphic Card Container for Form
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(24),
+                            child: BackdropFilter(
+                              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                              child: Container(
+                                padding: const EdgeInsets.all(22),
+                                decoration: BoxDecoration(
+                                  color: cs.surfaceContainerHighest.withValues(alpha: 0.40),
+                                  borderRadius: BorderRadius.circular(24),
+                                  border: Border.all(
+                                    color: cs.onSurface.withValues(alpha: 0.08),
+                                  ),
+                                ),
+                                child: Form(
+                                  key: _formKey,
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      // Name Field (Sign Up only)
+                                      if (_isSignUp) ...[
+                                        TextFormField(
+                                          controller: _nameController,
+                                          style: TextStyle(color: cs.onSurface),
+                                          decoration: InputDecoration(
+                                            labelText: 'Full Name',
+                                            hintText: 'Enter your name',
+                                            prefixIcon: Icon(Icons.person_outline_rounded, color: cs.primary),
+                                            filled: true,
+                                            fillColor: cs.surface.withValues(alpha: 0.6),
+                                            border: OutlineInputBorder(
+                                              borderRadius: BorderRadius.circular(14),
+                                              borderSide: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.2)),
+                                            ),
+                                            enabledBorder: OutlineInputBorder(
+                                              borderRadius: BorderRadius.circular(14),
+                                              borderSide: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.15)),
+                                            ),
+                                          ),
+                                          validator: (v) {
+                                            if (_isSignUp && (v == null || v.trim().isEmpty)) {
+                                              return 'Please enter your name';
+                                            }
+                                            return null;
+                                          },
+                                        ),
+                                        const SizedBox(height: 14),
+                                      ],
+
+                                      // Email / Phone Field
+                                      TextFormField(
+                                        controller: _emailController,
+                                        keyboardType: TextInputType.emailAddress,
+                                        style: TextStyle(color: cs.onSurface),
+                                        decoration: InputDecoration(
+                                          labelText: _isSignUp ? 'Email Address' : 'Email or Username',
+                                          hintText: _isSignUp ? 'you@example.com' : 'Enter email or username',
+                                          prefixIcon: Icon(Icons.alternate_email_rounded, color: cs.primary),
+                                          filled: true,
+                                          fillColor: cs.surface.withValues(alpha: 0.6),
+                                          border: OutlineInputBorder(
+                                            borderRadius: BorderRadius.circular(14),
+                                            borderSide: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.2)),
+                                          ),
+                                          enabledBorder: OutlineInputBorder(
+                                            borderRadius: BorderRadius.circular(14),
+                                            borderSide: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.15)),
+                                          ),
+                                        ),
+                                        validator: (v) {
+                                          if (v == null || v.trim().isEmpty) {
+                                            return 'Please enter your email or username';
+                                          }
+                                          return null;
+                                        },
+                                      ),
+                                      const SizedBox(height: 14),
+
+                                      // Password Field
+                                      TextFormField(
+                                        controller: _passwordController,
+                                        obscureText: _obscurePassword,
+                                        style: TextStyle(color: cs.onSurface),
+                                        decoration: InputDecoration(
+                                          labelText: 'Password',
+                                          hintText: '••••••••',
+                                          prefixIcon: Icon(Icons.lock_outline_rounded, color: cs.primary),
+                                          suffixIcon: IconButton(
+                                            icon: Icon(
+                                              _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                                              size: 20,
+                                              color: cs.onSurfaceVariant.withValues(alpha: 0.6),
+                                            ),
+                                            onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                                          ),
+                                          filled: true,
+                                          fillColor: cs.surface.withValues(alpha: 0.6),
+                                          border: OutlineInputBorder(
+                                            borderRadius: BorderRadius.circular(14),
+                                            borderSide: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.2)),
+                                          ),
+                                          enabledBorder: OutlineInputBorder(
+                                            borderRadius: BorderRadius.circular(14),
+                                            borderSide: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.15)),
+                                          ),
+                                        ),
+                                        validator: (v) {
+                                          if (v == null || v.isEmpty) {
+                                            return 'Please enter your password';
+                                          }
+                                          if (_isSignUp && v.length < 6) {
+                                            return 'Password must be at least 6 characters';
+                                          }
+                                          return null;
+                                        },
+                                      ),
+
+                                      // Forgot Password (Sign In mode only)
+                                      if (!_isSignUp) ...[
+                                        Align(
+                                          alignment: Alignment.centerRight,
+                                          child: TextButton(
+                                            onPressed: _showForgotPasswordDialog,
+                                            style: TextButton.styleFrom(
+                                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                                              visualDensity: VisualDensity.compact,
+                                            ),
+                                            child: Text(
+                                              'Forgot Password?',
+                                              style: TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: cs.primary,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ] else ...[
+                                        const SizedBox(height: 14),
+                                      ],
+
+                                      // Error Message Display
+                                      if (_errorMessage != null) ...[
+                                        Container(
+                                          margin: const EdgeInsets.only(bottom: 14),
+                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                          decoration: BoxDecoration(
+                                            color: cs.error.withValues(alpha: 0.12),
+                                            borderRadius: BorderRadius.circular(10),
+                                            border: Border.all(color: cs.error.withValues(alpha: 0.25)),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Icon(Icons.error_outline_rounded, size: 16, color: cs.error),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  _errorMessage!,
+                                                  style: TextStyle(color: cs.error, fontSize: 12),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+
+                                      // Primary Submit Button
+                                      SizedBox(
+                                        height: 48,
+                                        child: ElevatedButton(
+                                          onPressed: _isLoading ? null : _handlePrimaryAction,
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: cs.primary,
+                                            foregroundColor: cs.onPrimary,
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius: BorderRadius.circular(16),
+                                            ),
+                                            elevation: 4,
+                                            shadowColor: cs.primary.withValues(alpha: 0.45),
+                                          ),
+                                          child: _isLoading
+                                              ? const SizedBox(
+                                                  width: 22,
+                                                  height: 22,
+                                                  child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
+                                                )
+                                              : Text(
+                                                  _isSignUp ? 'Create Listenly Account' : 'Sign In',
+                                                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                                                ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+
+                          // Social Login Divider
+                          Row(
+                            children: [
+                              Expanded(child: Divider(color: cs.onSurface.withValues(alpha: 0.12))),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 14),
+                                child: Text(
+                                  'OR CONTINUE WITH',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    letterSpacing: 1.2,
+                                    fontWeight: FontWeight.w600,
+                                    color: cs.onSurfaceVariant.withValues(alpha: 0.6),
+                                  ),
+                                ),
+                              ),
+                              Expanded(child: Divider(color: cs.onSurface.withValues(alpha: 0.12))),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+
+                          // Social Buttons Row
+                          Row(
+                            children: [
+                              // Google
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: () => _handleSocialLogin('google'),
+                                  icon: const Icon(Icons.g_mobiledata_rounded, size: 24),
+                                  label: const Text('Google', style: TextStyle(fontWeight: FontWeight.w600)),
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(vertical: 12),
+                                    side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.25)),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                    backgroundColor: cs.surfaceContainerHighest.withValues(alpha: 0.25),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              // Apple
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: () => _handleSocialLogin('apple'),
+                                  icon: const Icon(Icons.apple_rounded, size: 22),
+                                  label: const Text('Apple', style: TextStyle(fontWeight: FontWeight.w600)),
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(vertical: 12),
+                                    side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.25)),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                    backgroundColor: cs.surfaceContainerHighest.withValues(alpha: 0.25),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 22),
+
+                          // Guest Access (SRS AUTH-10)
+                          TextButton.icon(
+                            onPressed: _handleGuestAccess,
+                            icon: const Icon(Icons.explore_rounded, size: 18),
+                            label: const Text(
+                              'Explore as Guest (Browse Free Books)',
+                              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+                            ),
+                            style: TextButton.styleFrom(
+                              foregroundColor: cs.secondary,
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+
+                          // Terms and Privacy Notice
+                          Text(
+                            'By continuing, you accept Listenly\'s Terms of Service and Privacy Policy.',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: cs.onSurfaceVariant.withValues(alpha: 0.45),
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
                         ],
                       ),
                     ),
                   ),
                 ),
-              );
-            }),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _restoreFromBackup() async {
-    try {
-      final result = await FilePicker.platform.pickFiles(type: FileType.any);
-      if (result == null || result.files.isEmpty) return;
-
-      final file = File(result.files.single.path!);
-      final jsonStr = await file.readAsString();
-      final data = jsonDecode(jsonStr) as Map<String, dynamic>;
-
-      if (!data.containsKey('version')) {
-        if (mounted) {
-          final l = AppLocalizations.of(context)!;
-          showOverlayToast(context, l.loginInvalidBackupFile,
-              icon: Icons.error_outline_rounded);
-        }
-        return;
-      }
-
-      final accounts = data['accounts'] as List<dynamic>?;
-      final accountCount = accounts?.length ?? 0;
-      final hasAccounts = accountCount > 0;
-      // A setup/login file carries an account but no settings payload, so it
-      // should read as a sign-in rather than a backup restore.
-      final isSetup = data['setup'] == true || (hasAccounts && data['settings'] == null);
-      final firstUsername = hasAccounts ? ((accounts!.first as Map)['username'] as String? ?? '') : '';
-
-      if (!mounted) return;
-      final l = AppLocalizations.of(context)!;
-      final confirm = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(isSetup ? l.loginSignIn : l.loginRestoreBackupTitle),
-          content: Text(isSetup
-              ? (firstUsername.isNotEmpty ? l.loginSignInAs(firstUsername) : l.loginSignInToServer)
-              : (hasAccounts
-                  ? l.loginRestoreBackupWithAccounts(accountCount)
-                  : l.loginRestoreBackupNoAccounts)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(l.cancel),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(isSetup ? l.loginSignIn : l.loginRestore),
-            ),
-          ],
-        ),
-      );
-
-      if (confirm != true) return;
-
-      await BackupService.importSettings(data);
-
-      // Auto-login with the first restored account
-      if (hasAccounts && mounted) {
-        final restoredAccounts = UserAccountService().accounts;
-        if (restoredAccounts.isNotEmpty) {
-          final auth = context.read<AuthProvider>();
-          await auth.switchToAccount(restoredAccounts.first);
-
-          if (mounted) {
-            final l2 = AppLocalizations.of(context)!;
-            if (auth.isAuthenticated && auth.serverReachable) {
-              showOverlayToast(
-                context,
-                isSetup
-                    ? l2.loginSignedInAs(restoredAccounts.first.username)
-                    : l2.loginRestoredAndSignedIn(restoredAccounts.first.username),
-                icon: Icons.check_circle_outline_rounded,
-              );
-            } else {
-              // Token expired — accounts are saved but need re-auth
-              showOverlayToast(context, l2.loginSessionExpired, icon: Icons.error_outline_rounded);
-              setState(() {}); // Refresh to show saved accounts list
-            }
-          }
-        }
-      } else if (mounted) {
-        final l3 = AppLocalizations.of(context)!;
-        showOverlayToast(context, l3.loginSettingsRestored, icon: Icons.check_circle_outline_rounded);
-      }
-
-      await SettingsSyncService().resolveSourceAfterRestore();
-    } catch (e) {
-      if (mounted) {
-        final l4 = AppLocalizations.of(context)!;
-        showOverlayToast(context, l4.loginRestoreFailed(e.toString()), icon: Icons.error_outline_rounded);
-      }
-    }
-  }
-
-  Future<void> _pasteLoginLink() async {
-    final l = AppLocalizations.of(context)!;
-    final controller = TextEditingController();
-    String? errorText;
-    final link = await showDialog<Uri>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          void submit() {
-            final text = controller.text.trim();
-            if (isLoginLink(text)) {
-              Navigator.pop(dialogContext, Uri.parse(text));
-            } else {
-              setDialogState(() => errorText = l.setupLinkInvalid);
-            }
-          }
-
-          return AlertDialog(
-            title: Text(l.loginPasteLink),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(l.loginPasteLinkHelp),
-                const SizedBox(height: 16),
-                TextField(
-                  key: const Key('login-link-field'),
-                  controller: controller,
-                  autofocus: true,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  keyboardType: TextInputType.url,
-                  minLines: 2,
-                  maxLines: 4,
-                  decoration: InputDecoration(
-                    hintText: 'absorb://setup/...',
-                    errorText: errorText,
-                    suffixIcon: IconButton(
-                      tooltip: l.loginPasteLink,
-                      icon: const Icon(Icons.content_paste_rounded),
-                      onPressed: () async {
-                        final data = await Clipboard.getData('text/plain');
-                        controller.text = data?.text ?? '';
-                        setDialogState(() => errorText = null);
-                      },
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: Text(l.cancel),
-              ),
-              FilledButton(
-                key: const Key('submit-login-link'),
-                onPressed: submit,
-                child: Text(l.loginSignIn),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-    controller.dispose();
-    if (link == null || !mounted) return;
-    await handleSetupLinkLogin(context, link, customHeaders: _collectHeaders());
-  }
-
-  Future<void> _quickSwitch(SavedAccount account) async {
-    if (account.token.isEmpty) {
-      _setInitialHeaders(account.customHeaders);
-      setState(() => _backend = account.backend);
-      _prefillLogin(account.serverUrl, account.username);
-      _passwordController.clear();
-      _usernameFocus.unfocus();
-      return;
-    }
-    setState(() => _isConnecting = true);
-
-    final auth = context.read<AuthProvider>();
-    await auth.switchToAccount(account);
-
-    if (mounted) {
-      setState(() => _isConnecting = false);
-      if (auth.isAuthenticated && Navigator.of(context).canPop()) {
-        Navigator.of(context).pop();
-      }
-      // If this is the root login screen, AuthGate will react to the state change
-    }
-  }
-
-  Widget _buildInputField({
-    required TextEditingController controller,
-    required String label,
-    required ColorScheme cs,
-    String? hint,
-    String? helperText,
-    TextInputType? keyboardType,
-    TextInputAction? textInputAction,
-    FocusNode? focusNode,
-    Widget? prefixIcon,
-    Widget? suffixIcon,
-    Color? borderColor,
-    String? errorText,
-    bool obscureText = false,
-    void Function(String)? onFieldSubmitted,
-    String? Function(String?)? validator,
-    Iterable<String>? autofillHints,
-  }) {
-    final isUrl = keyboardType == TextInputType.url;
-    return TextFormField(
-      controller: controller,
-      focusNode: focusNode,
-      keyboardType: keyboardType,
-      textInputAction: textInputAction,
-      obscureText: obscureText,
-      autocorrect: !isUrl,
-      enableSuggestions: !isUrl,
-      autofillHints: autofillHints,
-      onFieldSubmitted: onFieldSubmitted,
-      validator: validator,
-      style: TextStyle(color: cs.onSurface),
-      decoration: InputDecoration(
-        labelText: label,
-        hintText: hint,
-        helperText: helperText,
-        helperStyle: TextStyle(color: cs.onSurfaceVariant.withValues(alpha: 0.5), fontSize: 11),
-        helperMaxLines: 2,
-        prefixIcon: prefixIcon,
-        suffixIcon: suffixIcon,
-        errorText: errorText,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.2)),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(
-            color: borderColor ?? cs.outlineVariant.withValues(alpha: 0.15),
-          ),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: cs.primary.withValues(alpha: 0.6), width: 1.5),
-        ),
-        filled: true,
-        fillColor: cs.surface.withValues(alpha: 0.4),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-      ),
-    );
-  }
-
-  Widget _buildOidcButton(ColorScheme cs, TextTheme tt) {
-    final l = AppLocalizations.of(context)!;
-    return Column(
-      children: [
-        const SizedBox(height: 12),
-        SizedBox(
-          width: double.infinity,
-          height: 44,
-          child: OutlinedButton.icon(
-            onPressed: _isConnecting || _isOidcLoading ? null : _handleOidcLogin,
-            icon: _isOidcLoading
-                ? SizedBox(
-                    width: 18, height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: cs.primary),
-                  )
-                : Icon(Icons.login_rounded, size: 20, color: cs.primary),
-            label: Text(
-              _isOidcLoading ? l.loginWaitingForSso : _oidcButtonText(l),
-              style: tt.titleMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-                color: cs.primary,
               ),
             ),
-            style: OutlinedButton.styleFrom(
-              side: BorderSide(color: cs.primary.withValues(alpha: 0.3)),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          _backend.isBookOrbit ? l.loginRedirectUriBookOrbit : l.loginRedirectUri,
-          style: tt.labelSmall?.copyWith(
-            color: cs.onSurfaceVariant.withValues(alpha: 0.4),
-            letterSpacing: 0.3,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildCredentialFields(ColorScheme cs, TextTheme tt) {
-    final l = AppLocalizations.of(context)!;
-    final usingApiKey = _apiKeyController.text.trim().isNotEmpty;
-    return AutofillGroup(
-      child: Column(
-      children: [
-        const SizedBox(height: 16),
-
-        // Login error message
-        if (_loginError != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: cs.error.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: cs.error.withValues(alpha: 0.3)),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.warning_amber_rounded, size: 18, color: cs.error),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      _loginError!,
-                      style: tt.bodySmall?.copyWith(color: cs.error),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-        if (!usingApiKey) ...[
-          // Username
-          _buildInputField(
-            controller: _usernameController,
-            focusNode: _usernameFocus,
-            label: l.loginUsername,
-            cs: cs,
-            textInputAction: TextInputAction.next,
-            autofillHints: const [AutofillHints.username],
-            prefixIcon: Icon(Icons.person_outline_rounded, size: 20,
-              color: cs.onSurfaceVariant.withValues(alpha: 0.5)),
-            validator: (v) {
-              if (v == null || v.trim().isEmpty) {
-                return l.loginUsernameRequired;
-              }
-              return null;
-            },
-          ),
-          const SizedBox(height: 14),
-
-          // Password
-          _buildInputField(
-            controller: _passwordController,
-            label: l.loginPassword,
-            cs: cs,
-            obscureText: _obscurePassword,
-            textInputAction: TextInputAction.done,
-            autofillHints: const [AutofillHints.password],
-            onFieldSubmitted: (_) => _handleLogin(),
-            prefixIcon: Icon(Icons.lock_outline_rounded, size: 20,
-              color: cs.onSurfaceVariant.withValues(alpha: 0.5)),
-            suffixIcon: IconButton(
-              icon: Icon(
-                _obscurePassword
-                    ? Icons.visibility_outlined
-                    : Icons.visibility_off_outlined,
-                size: 20,
-                color: cs.onSurfaceVariant.withValues(alpha: 0.5),
-              ),
-              onPressed: () {
-                setState(() => _obscurePassword = !_obscurePassword);
-              },
-            ),
-            // No validator — ABS allows passwordless accounts
           ),
         ],
-        const SizedBox(height: 24),
-
-        // Sign In button
-        SizedBox(
-          width: double.infinity,
-          height: 52,
-          child: FilledButton(
-            onPressed: _isConnecting || _isOidcLoading ? null : _handleLogin,
-            style: FilledButton.styleFrom(
-              backgroundColor: cs.primary,
-              foregroundColor: cs.onPrimary,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-              elevation: 0,
-            ),
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 200),
-              child: _isConnecting
-                  ? SizedBox(
-                      key: const ValueKey('loading'),
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.5,
-                        color: cs.onPrimary,
-                      ),
-                    )
-                  : Text(
-                      l.loginSignIn,
-                      key: const ValueKey('text'),
-                      style: tt.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: cs.onPrimary,
-                      ),
-                    ),
-            ),
-          ),
-        ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 350),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: _serverValid && _oidcConfig != null && _oidcConfig!.enabled
-              ? _buildOidcButton(cs, tt)
-              : const SizedBox.shrink(),
-        ),
-
-
-      ],
       ),
     );
   }

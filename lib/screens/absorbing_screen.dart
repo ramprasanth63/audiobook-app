@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -465,7 +466,7 @@ class _AbsorbingScreenState extends State<AbsorbingScreen> {
     // absorbing list. Online we keep Absorbing focused on started/queued items;
     // offline the user has no other way to reach unstarted downloads, so we
     // merge them in. Started ones already appear via the absorbingBookIds path.
-    if (lib.isOffline) {
+    if (lib.isOffline || items.isEmpty) {
       final seenKeys = items.map(_absorbingKey).toSet();
       for (final section in lib.personalizedSections) {
         if ((section['id'] as String?) != 'downloaded-books') continue;
@@ -480,6 +481,34 @@ class _AbsorbingScreenState extends State<AbsorbingScreen> {
           if (removes.contains(key)) continue;
           items.add(e);
           seenKeys.add(key);
+        }
+      }
+      // If personalizedSections was empty, read directly from DownloadService
+      if (items.isEmpty) {
+        for (final dl in DownloadService().downloadedItems) {
+          if (removes.contains(dl.itemId)) continue;
+          if (seenKeys.contains(dl.itemId)) continue;
+          double duration = 0;
+          List<dynamic> chapters = [];
+          if (dl.sessionData != null) {
+            try {
+              final session = jsonDecode(dl.sessionData!) as Map<String, dynamic>;
+              duration = (session['duration'] as num?)?.toDouble() ?? 0;
+              chapters = session['chapters'] as List<dynamic>? ?? [];
+            } catch (_) {}
+          }
+          items.add({
+            'id': dl.itemId,
+            'media': {
+              'metadata': {
+                'title': dl.title ?? 'Audiobook',
+                'authorName': dl.author ?? '',
+              },
+              'duration': duration,
+              'chapters': chapters,
+            },
+          });
+          seenKeys.add(dl.itemId);
         }
       }
     }
@@ -1055,10 +1084,19 @@ class _PageDots extends StatelessWidget {
                     duration: const Duration(milliseconds: 300),
                     curve: Curves.easeOutCubic,
                     width: active ? activeDotWidth : dotSize,
-                    height: dotSize,
+                    height: active ? dotSize + 1 : dotSize,
                     decoration: BoxDecoration(
-                      color: active ? cs.onSurface.withValues(alpha: 0.54) : cs.onSurface.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(3),
+                      color: active ? cs.primary : cs.onSurface.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(4),
+                      boxShadow: active
+                          ? [
+                              BoxShadow(
+                                color: cs.primary.withValues(alpha: 0.50),
+                                blurRadius: 8,
+                                spreadRadius: 0,
+                              ),
+                            ]
+                          : null,
                     ),
                   ),
                 ),

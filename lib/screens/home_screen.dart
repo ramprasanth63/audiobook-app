@@ -1,3 +1,6 @@
+import '../services/listenly_content_service.dart';
+import '../widgets/coin_wallet_sheet.dart';
+import '../widgets/kuku_home_content.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
@@ -581,6 +584,33 @@ class HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateMi
                       },
                     ),
                     actions: [
+                      GestureDetector(
+                        onTap: () => CoinWalletSheet.show(context),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.4)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text('🪙', style: TextStyle(fontSize: 13)),
+                              const SizedBox(width: 4),
+                              Text(
+                                '${context.watch<ListenlyContentService>().coins}',
+                                style: const TextStyle(
+                                  color: Color(0xFFF59E0B),
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
                       if (selectionAvailable)
                         Tooltip(
                           message: _selectionMode
@@ -664,6 +694,10 @@ class HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateMi
                     ],
                   ),
                 ),
+                // ── Listenly Kuku FM Content Ecosystem ──
+                const SliverToBoxAdapter(
+                  child: KukuHomeContent(),
+                ),
 
                 // (Continue Listening is now rendered in the generic sections loop below)
 
@@ -700,46 +734,7 @@ class HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateMi
                     ),
                   ),
 
-                // ── Empty ──
-                if (!lib.isLoading &&
-                    lib.errorMessage == null &&
-                    lib.personalizedSections.isEmpty &&
-                    (lib.libraries.isNotEmpty || lib.isOffline))
-                  SliverFillRemaining(
-                    child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            lib.isOffline
-                                ? Icons.download_for_offline_outlined
-                                : Icons.library_music_outlined,
-                            size: 48,
-                            color: cs.onSurfaceVariant,
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            lib.isOffline
-                                ? l.noDownloadedBooks
-                                : l.yourLibraryIsEmpty,
-                            style: tt.bodyLarge?.copyWith(
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
-                          if (lib.isOffline) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              l.downloadBooksWhileOnline,
-                              style: tt.bodySmall?.copyWith(
-                                color:
-                                    cs.onSurfaceVariant.withValues(alpha: 0.6),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
+
 
                 // ── All sections (including Continue Listening) ──
                 if (!lib.isLoading)

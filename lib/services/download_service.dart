@@ -1148,6 +1148,9 @@ class DownloadService extends ChangeNotifier {
         debugPrint('[Download] Init error: $e');
       }
     }
+    if (_downloads.isEmpty) {
+      await _seedDefaultBooks();
+    }
     // On iOS, remap paths when the app container UUID changes after updates
     await _migrateIOSPaths();
 
@@ -1634,6 +1637,142 @@ class DownloadService extends ChangeNotifier {
     } catch (e) {
       debugPrint('[Download] Validation error: $e');
     }
+  }
+
+  Future<void> _seedDefaultBooks() async {
+    try {
+      final base = await downloadBasePath;
+      final dummyAudioDir = Directory('$base/sample_audio');
+      if (!dummyAudioDir.existsSync()) {
+        dummyAudioDir.createSync(recursive: true);
+      }
+      final dummyAudioFile = File('${dummyAudioDir.path}/sample.mp3');
+      if (!dummyAudioFile.existsSync()) {
+        try {
+          final data = await rootBundle.load('assets/audio/bell.mp3');
+          await dummyAudioFile.writeAsBytes(data.buffer.asUint8List(), flush: true);
+        } catch (e) {
+          debugPrint('[Download] Could not extract sample audio asset: $e');
+        }
+      }
+
+      final sampleBooks = [
+        {
+          'id': 'book-mahabharatham',
+          'title': 'Mahabaratham',
+          'author': 'Vyasa',
+          'duration': 3600.0,
+        },
+        {
+          'id': 'book-rich-dad-poor-dad',
+          'title': 'Rich Dad Poor Dad',
+          'author': 'Robert Kiyosaki',
+          'duration': 2880.0,
+        },
+        {
+          'id': 'book-psychology-of-money',
+          'title': 'Psychology of Money',
+          'author': 'Morgan Housel',
+          'duration': 3240.0,
+        },
+        {
+          'id': 'book-ramayanam',
+          'title': 'Ramayanam',
+          'author': 'Valmiki',
+          'duration': 4000.0,
+        },
+      ];
+
+      for (final b in sampleBooks) {
+        final id = b['id'] as String;
+        final title = b['title'] as String;
+        final author = b['author'] as String;
+        final dur = b['duration'] as double;
+
+        final bookDir = Directory('$base/$id');
+        if (!bookDir.existsSync()) bookDir.createSync(recursive: true);
+        final bookAudio = File('${bookDir.path}/track.mp3');
+        if (dummyAudioFile.existsSync() && !bookAudio.existsSync()) {
+          try {
+            await dummyAudioFile.copy(bookAudio.path);
+          } catch (_) {}
+        }
+
+        final audioPath = bookAudio.existsSync() ? bookAudio.path : dummyAudioFile.path;
+
+        final sessionMap = {
+          'id': id,
+          'displayTitle': title,
+          'displayAuthor': author,
+          'duration': dur,
+          'chapters': [
+            {'title': 'Chapter 1: Introduction', 'start': 0.0, 'end': dur / 2},
+            {'title': 'Chapter 2: Part 1', 'start': dur / 2, 'end': dur},
+          ],
+          'audioTracks': [
+            {
+              'index': 1,
+              'startOffset': 0.0,
+              'duration': dur,
+              'title': 'Track 1',
+              'contentUrl': audioPath,
+            }
+          ],
+          'libraryItem': {
+            'id': id,
+            'media': {
+              'metadata': {
+                'title': title,
+                'authorName': author,
+              },
+              'duration': dur,
+              'chapters': [
+                {'title': 'Chapter 1: Introduction', 'start': 0.0, 'end': dur / 2},
+                {'title': 'Chapter 2: Part 1', 'start': dur / 2, 'end': dur},
+              ],
+            }
+          }
+        };
+
+        _downloads[id] = DownloadInfo(
+          itemId: id,
+          status: DownloadStatus.downloaded,
+          progress: 1.0,
+          localPaths: [audioPath],
+          sessionData: jsonEncode(sessionMap),
+          title: title,
+          author: author,
+          localDirPath: bookDir.path,
+        );
+      }
+
+      await _save();
+      debugPrint('[Download] Successfully seeded ${sampleBooks.length} sample books');
+    } catch (e) {
+      debugPrint('[Download] Error seeding default books: $e');
+    }
+  }
+
+  /// Register preloaded or mock audio content so it can be played offline immediately.
+  void registerSeededDownload({
+    required String itemId,
+    required String title,
+    required String author,
+    required String localPath,
+    required String localDirPath,
+    required String sessionData,
+  }) {
+    _downloads[itemId] = DownloadInfo(
+      itemId: itemId,
+      status: DownloadStatus.downloaded,
+      progress: 1.0,
+      localPaths: [localPath],
+      sessionData: sessionData,
+      title: title,
+      author: author,
+      localDirPath: localDirPath,
+    );
+    _save();
   }
 
   /// Try to fill in missing metadata from the API (for old downloads).

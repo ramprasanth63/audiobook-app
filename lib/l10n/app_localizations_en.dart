@@ -189,7 +189,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dragToReorderTapEye => 'Drag to reorder, tap eye to show/hide';
 
   @override
-  String get loginTagline => 'Start Absorbing';
+  String get loginTagline => 'Listen, Learn, Grow';
 
   @override
   String get loginConnectToServer => 'Connect to your server';
@@ -3364,7 +3364,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String appVersionFormat(String version) {
-    return 'Absorb v$version';
+    return 'Listenly v$version';
   }
 
   @override
@@ -3723,7 +3723,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tipsAndHiddenFeatures => 'Tips & Hidden Features';
 
   @override
-  String get tipsSubtitle => 'Get the most out of Absorb';
+  String get tipsSubtitle => 'Get the most out of Listenly';
 
   @override
   String get adminTitle => 'Server Admin';
@@ -4817,7 +4817,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noOutputDevicesFound => 'No output devices found';
 
   @override
-  String get welcomeToAbsorb => 'Welcome to Absorb';
+  String get welcomeToAbsorb => 'Welcome to Listenly';
 
   @override
   String get welcomeTagline => 'An Audiobookshelf client.';

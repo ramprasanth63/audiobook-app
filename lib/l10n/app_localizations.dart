@@ -463,7 +463,7 @@ abstract class AppLocalizations {
   /// No description provided for @loginTagline.
   ///
   /// In en, this message translates to:
-  /// **'Start Absorbing'**
+  /// **'Listen, Learn, Grow'**
   String get loginTagline;
 
   /// No description provided for @loginConnectToServer.
@@ -5971,7 +5971,7 @@ abstract class AppLocalizations {
   /// No description provided for @appVersionFormat.
   ///
   /// In en, this message translates to:
-  /// **'Absorb v{version}'**
+  /// **'Listenly v{version}'**
   String appVersionFormat(String version);
 
   /// Shown after the version on beta builds, e.g. 1.9.3+240 (Beta 6)
@@ -6571,7 +6571,7 @@ abstract class AppLocalizations {
   /// No description provided for @tipsSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Get the most out of Absorb'**
+  /// **'Get the most out of Listenly'**
   String get tipsSubtitle;
 
   /// No description provided for @adminTitle.
@@ -8575,7 +8575,7 @@ abstract class AppLocalizations {
   /// No description provided for @welcomeToAbsorb.
   ///
   /// In en, this message translates to:
-  /// **'Welcome to Absorb'**
+  /// **'Welcome to Listenly'**
   String get welcomeToAbsorb;
 
   /// No description provided for @welcomeTagline.

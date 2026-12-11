@@ -8,6 +8,7 @@ import '../providers/library_provider.dart';
 import '../services/download_service.dart';
 import '../services/playback_history_service.dart';
 import '../services/player_settings.dart';
+import '../utils/cover_accent.dart';
 import 'overlay_toast.dart';
 
 String dateLabel(DateTime dt, [AppLocalizations? l]) {
@@ -98,6 +99,7 @@ class EinkCoverTone extends StatelessWidget {
   }
 }
 
+/// Premium hardcover book jacket cover for books without external image files.
 class CoverPlaceholder extends StatelessWidget {
   final String? title;
   final String? author;
@@ -105,66 +107,230 @@ class CoverPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final palette = bookPaletteFor(title, author);
     final hasText = title != null && title!.isNotEmpty;
+
     return Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            cs.primaryContainer,
-            cs.surfaceContainerHighest,
-          ],
+          colors: palette.gradientColors,
         ),
       ),
-      child: hasText
-          // Fixed sizes used to lose most of the title: on a small grid tile,
-          // or with the system font scaled up, the 28px icon and 13/11pt text
-          // ate the box and the title clipped to a word or two. Everything
-          // below is derived from the actual tile size, and the text scaler is
-          // capped so accessibility zoom can't push it back out of bounds.
-          ? LayoutBuilder(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Hardcover spine crease shadow along left edge
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 22,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  colors: [
+                    Colors.black.withValues(alpha: 0.50),
+                    Colors.black.withValues(alpha: 0.15),
+                    Colors.transparent,
+                  ],
+                  stops: const [0.0, 0.45, 1.0],
+                ),
+              ),
+            ),
+          ),
+          // Subtle diagonal specular sheen for leather/cloth hardcover feel
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topRight,
+                  end: Alignment.bottomLeft,
+                  colors: [
+                    Colors.white.withValues(alpha: 0.12),
+                    Colors.white.withValues(alpha: 0.03),
+                    Colors.transparent,
+                    Colors.black.withValues(alpha: 0.20),
+                  ],
+                  stops: const [0.0, 0.35, 0.70, 1.0],
+                ),
+              ),
+            ),
+          ),
+          // Inner decorative metallic foil border
+          Positioned.fill(
+            child: Padding(
+              padding: const EdgeInsets.all(7),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: palette.accentIconColor.withValues(alpha: 0.30),
+                    width: 0.8,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          // Content layout
+          if (hasText)
+            LayoutBuilder(
               builder: (context, constraints) {
                 final w = constraints.maxWidth;
                 final h = constraints.maxHeight;
                 final short = w < h ? w : h;
-                final pad = (short * 0.08).clamp(4.0, 12.0);
-                final titleSize = (short * 0.11).clamp(9.0, 16.0);
-                final authorSize = (titleSize * 0.8).clamp(8.0, 13.0);
-                // Tiny tiles are better off with just the words on them.
-                final showIcon = h > 110;
-                final iconSize = (short * 0.18).clamp(14.0, 28.0);
+                final pad = (short * 0.08).clamp(6.0, 18.0);
+                final titleSize = (short * 0.115).clamp(10.0, 20.0);
+                final authorSize = (titleSize * 0.75).clamp(8.5, 13.0);
+                final isLarge = h > 180;
+                final isMedium = h > 115;
+                final iconSize = (short * 0.22).clamp(18.0, 42.0);
+
                 return MediaQuery.withClampedTextScaling(
                   maxScaleFactor: 1.2,
                   child: Padding(
-                    padding: EdgeInsets.all(pad),
+                    padding: EdgeInsets.fromLTRB(pad + 4, pad, pad, pad),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (showIcon) ...[
-                          Icon(Icons.auto_stories_rounded, size: iconSize,
-                              color: cs.onPrimaryContainer.withValues(alpha: 0.4)),
-                          SizedBox(height: pad * 0.6),
+                        if (isLarge) ...[
+                          // Top Genre/Category Ribbon
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.35),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: palette.accentIconColor.withValues(alpha: 0.35),
+                                width: 0.7,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.headphones_rounded, size: 10, color: palette.accentIconColor),
+                                const SizedBox(width: 4),
+                                Text(
+                                  palette.genreBadge,
+                                  style: TextStyle(
+                                    fontSize: 8.5,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 1.2,
+                                    color: palette.accentIconColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Spacer(),
                         ],
+                        if (isMedium) ...[
+                          // Centerpiece Motif Emblem
+                          Container(
+                            width: iconSize + 16,
+                            height: iconSize + 16,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.black.withValues(alpha: 0.30),
+                              border: Border.all(
+                                color: palette.accentIconColor.withValues(alpha: 0.40),
+                                width: 1.2,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: palette.accentIconColor.withValues(alpha: 0.25),
+                                  blurRadius: 16,
+                                  spreadRadius: -2,
+                                ),
+                              ],
+                            ),
+                            child: Center(
+                              child: Icon(
+                                palette.motifIcon,
+                                size: iconSize,
+                                color: palette.accentIconColor,
+                              ),
+                            ),
+                          ),
+                          SizedBox(height: isLarge ? 14 : 6),
+                        ],
+                        // Title
                         Flexible(
-                          child: Text(title!, textAlign: TextAlign.center,
-                              maxLines: h < 90 ? 2 : 4,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: titleSize,
-                                  fontWeight: FontWeight.w600,
-                                  height: 1.15, color: cs.onPrimaryContainer)),
+                          child: Text(
+                            title!,
+                            textAlign: TextAlign.center,
+                            maxLines: h < 95 ? 2 : 4,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: titleSize,
+                              fontWeight: FontWeight.w800,
+                              height: 1.15,
+                              letterSpacing: 0.3,
+                              color: Colors.white,
+                              shadows: [
+                                Shadow(
+                                  color: Colors.black.withValues(alpha: 0.75),
+                                  blurRadius: 6,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                        if (author != null && author!.isNotEmpty && h > 70) ...[
-                          SizedBox(height: pad * 0.35),
+                        if (author != null && author!.isNotEmpty && h > 75) ...[
+                          SizedBox(height: isLarge ? 8 : 4),
+                          // Subtle ornamental divider for large covers
+                          if (isLarge)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(width: 24, height: 1, color: palette.accentIconColor.withValues(alpha: 0.4)),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                                    child: Icon(Icons.star_rounded, size: 8, color: palette.accentIconColor.withValues(alpha: 0.8)),
+                                  ),
+                                  Container(width: 24, height: 1, color: palette.accentIconColor.withValues(alpha: 0.4)),
+                                ],
+                              ),
+                            ),
                           Flexible(
-                            child: Text(author!, textAlign: TextAlign.center,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: authorSize,
-                                    height: 1.15,
-                                    color: cs.onPrimaryContainer.withValues(alpha: 0.7))),
+                            child: Text(
+                              author!,
+                              textAlign: TextAlign.center,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: authorSize,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.8,
+                                height: 1.15,
+                                color: palette.accentIconColor.withValues(alpha: 0.90),
+                                shadows: [
+                                  Shadow(
+                                    color: Colors.black.withValues(alpha: 0.6),
+                                    blurRadius: 4,
+                                    offset: const Offset(0, 1),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (isLarge) ...[
+                          const Spacer(),
+                          Text(
+                            'ABSORB AUDIO',
+                            style: TextStyle(
+                              fontSize: 7.5,
+                              letterSpacing: 2.5,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white.withValues(alpha: 0.40),
+                            ),
                           ),
                         ],
                       ],
@@ -173,8 +339,90 @@ class CoverPlaceholder extends StatelessWidget {
                 );
               },
             )
-          : Center(child: Icon(Icons.auto_stories_rounded, size: 48,
-              color: cs.onPrimaryContainer.withValues(alpha: 0.3))),
+          else
+            Center(
+              child: Icon(
+                palette.motifIcon,
+                size: 48,
+                color: palette.accentIconColor.withValues(alpha: 0.6),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Atmospheric ambient mesh background with luminous radial glows.
+class AmbientMeshBackground extends StatelessWidget {
+  final List<Color> colors;
+  final bool isDark;
+  const AmbientMeshBackground({super.key, required this.colors, this.isDark = true});
+
+  @override
+  Widget build(BuildContext context) {
+    final c1 = colors.isNotEmpty ? colors.first : const Color(0xFF1A1A2E);
+    final c2 = colors.length > 1 ? colors[1] : const Color(0xFF16213E);
+    final c3 = colors.length > 2 ? colors[2] : const Color(0xFF0F3460);
+
+    return ClipRect(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ColoredBox(color: c1),
+          // Ambient glowing sphere 1 (top-left)
+          Positioned(
+            top: -60,
+            left: -40,
+            width: 320,
+            height: 320,
+            child: Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    c3.withValues(alpha: isDark ? 0.65 : 0.45),
+                    c3.withValues(alpha: 0.0),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          // Ambient glowing sphere 2 (bottom-right)
+          Positioned(
+            bottom: -40,
+            right: -60,
+            width: 340,
+            height: 340,
+            child: Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    c2.withValues(alpha: isDark ? 0.70 : 0.40),
+                    c2.withValues(alpha: 0.0),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          // Ambient center warmth & vignette
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: isDark ? 0.10 : 0.04),
+                    Colors.black.withValues(alpha: isDark ? 0.45 : 0.20),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

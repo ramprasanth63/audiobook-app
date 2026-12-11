@@ -106,18 +106,41 @@ class _CardPlaybackControlsState extends State<CardPlaybackControls> {
     final s = _sevenControls ? 56.0 : widget.playButtonSize;
     final iconSize = s * 0.49;
     final spinnerSize = s * 0.4;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final onAccent = ThemeData.estimateBrightnessForColor(widget.accent) == Brightness.dark
+        ? Colors.white
+        : Colors.black87;
     return Pressable(
       onTap: onTap,
       child: Container(
         width: s, height: s,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: cs.onSurface,
-          boxShadow: [BoxShadow(color: widget.accent.withValues(alpha: 0.4), blurRadius: 25, spreadRadius: -5)],
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              widget.accent,
+              Color.lerp(widget.accent, isDark ? Colors.white : Colors.black, 0.16) ?? widget.accent,
+            ],
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: widget.accent.withValues(alpha: isDark ? 0.45 : 0.35),
+              blurRadius: 22,
+              spreadRadius: -2,
+              offset: const Offset(0, 4),
+            ),
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.12),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
         ),
         child: loading
-            ? Center(child: SizedBox(width: spinnerSize, height: spinnerSize, child: CircularProgressIndicator(strokeWidth: 2, color: widget.accent)))
-            : Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded, size: iconSize, color: cs.surface),
+            ? Center(child: SizedBox(width: spinnerSize, height: spinnerSize, child: CircularProgressIndicator(strokeWidth: 2.5, color: onAccent)))
+            : Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded, size: iconSize, color: onAccent),
       ),
     );
   }
@@ -183,9 +206,16 @@ class _CardPlaybackControlsState extends State<CardPlaybackControls> {
       children: [
         Flexible(child: Pressable(
           onTap: widget.isActive ? widget.player.skipToPreviousChapter : null,
-          child: SizedBox(width: chBox, height: chBox, child: Center(
-            child: Icon(Icons.skip_previous_rounded, size: chIcon, color: widget.isActive ? cs.onSurfaceVariant : cs.onSurface.withValues(alpha: 0.12)),
-          )),
+          child: Container(
+            width: chBox, height: chBox,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: cs.onSurface.withValues(alpha: widget.isActive ? 0.05 : 0.02),
+            ),
+            child: Center(
+              child: Icon(Icons.skip_previous_rounded, size: chIcon, color: widget.isActive ? cs.onSurfaceVariant : cs.onSurface.withValues(alpha: 0.12)),
+            ),
+          ),
         )),
         if (_longSkip)
           Flexible(child: Pressable(
@@ -194,14 +224,32 @@ class _CardPlaybackControlsState extends State<CardPlaybackControls> {
           )),
         Flexible(child: Pressable(
           onTap: widget.isActive ? () => widget.player.skipBackward(_backSkip) : null,
-          child: SizedBox(width: skBox, height: skBox, child: Center(child: _skipIcon(_backSkip, false, active: widget.isActive, size: skIcon))),
+          child: Container(
+            width: skBox, height: skBox,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: cs.onSurface.withValues(alpha: widget.isActive ? 0.05 : 0.02),
+            ),
+            child: Center(
+              child: _skipIcon(_backSkip, false, active: widget.isActive, size: skIcon),
+            ),
+          ),
         )),
         if (widget.showPlayButton)
           Flexible(child: _playPauseButton(cs, playing: widget.isActive && widget.player.isPlaying, loading: loading,
             onTap: widget.isActive ? () => widget.player.togglePlayPause(fromUi: true) : widget.onStart)),
         Flexible(child: Pressable(
           onTap: widget.isActive ? () => widget.player.skipForward(_forwardSkip) : null,
-          child: SizedBox(width: skBox, height: skBox, child: Center(child: _skipIcon(_forwardSkip, true, active: widget.isActive, size: skIcon))),
+          child: Container(
+            width: skBox, height: skBox,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: cs.onSurface.withValues(alpha: widget.isActive ? 0.05 : 0.02),
+            ),
+            child: Center(
+              child: _skipIcon(_forwardSkip, true, active: widget.isActive, size: skIcon),
+            ),
+          ),
         )),
         if (_longSkip)
           Flexible(child: Pressable(
@@ -210,9 +258,16 @@ class _CardPlaybackControlsState extends State<CardPlaybackControls> {
           )),
         Flexible(child: Pressable(
           onTap: widget.isActive ? widget.player.skipToNextChapter : null,
-          child: SizedBox(width: chBox, height: chBox, child: Center(
-            child: Icon(Icons.skip_next_rounded, size: chIcon, color: widget.isActive ? cs.onSurfaceVariant : cs.onSurface.withValues(alpha: 0.12)),
-          )),
+          child: Container(
+            width: chBox, height: chBox,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: cs.onSurface.withValues(alpha: widget.isActive ? 0.05 : 0.02),
+            ),
+            child: Center(
+              child: Icon(Icons.skip_next_rounded, size: chIcon, color: widget.isActive ? cs.onSurfaceVariant : cs.onSurface.withValues(alpha: 0.12)),
+            ),
+          ),
         )),
       ],
     );

@@ -41,6 +41,7 @@ import 'services/read_listen_sync.dart';
 import 'services/log_service.dart';
 import 'services/quick_actions_service.dart';
 import 'services/setup_link_service.dart';
+import 'services/listenly_content_service.dart';
 import 'services/wording.dart';
 import 'screens/login_screen.dart';
 import 'screens/app_shell.dart';
@@ -295,6 +296,7 @@ void main() async {
     MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => AuthProvider()),
+        ChangeNotifierProvider(create: (_) => ListenlyContentService()..init()),
         ChangeNotifierProxyProvider<AuthProvider, LibraryProvider>(
           create: (_) => LibraryProvider(),
           update: (_, auth, lib) => lib!..updateAuth(auth),
@@ -456,7 +458,7 @@ class AbsorbApp extends StatelessWidget {
 
             return MaterialApp(
               navigatorKey: rootNavigatorKey,
-              title: 'Absorb',
+              title: 'Listenly',
               debugShowCheckedModeBanner: false,
               locale: overrideLocale,
               localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -877,13 +879,13 @@ class _AuthGateState extends State<AuthGate> {
       return const AuthLoadingScreen();
     }
 
-    if (auth.isAuthenticated || auth.isSignedOut) {
-      return AppShell(
-        key: ValueKey(UserAccountService().activeScopeKey),
-        startOnAbsorbing: auth.startOnAbsorbingAfterAccountChange,
-      );
+    if (!auth.isAuthenticated) {
+      return const LoginScreen();
     }
 
-    return const LoginScreen();
+    return AppShell(
+      key: ValueKey(UserAccountService().activeScopeKey),
+      startOnAbsorbing: auth.startOnAbsorbingAfterAccountChange,
+    );
   }
 }

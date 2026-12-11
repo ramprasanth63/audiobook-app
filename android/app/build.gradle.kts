@@ -94,11 +94,13 @@ android {
     }
 
     buildTypes {
-    debug {
-        signingConfig = signingConfigs.getByName("release")
-    }
-    release {
-        signingConfig = signingConfigs.getByName("release")
+        debug {
+            val releaseSigning = signingConfigs.getByName("release")
+            signingConfig = if (releaseSigning.storeFile != null) releaseSigning else signingConfigs.getByName("debug")
+        }
+        release {
+            val releaseSigning = signingConfigs.getByName("release")
+            signingConfig = if (releaseSigning.storeFile != null) releaseSigning else signingConfigs.getByName("debug")
         isMinifyEnabled = true
         isShrinkResources = true
         proguardFiles(
@@ -139,10 +141,12 @@ android {
             // one that installs anywhere has to be the one they land on. The
             // word "universal" stays in the name because newer updaters match it
             // as a token when no per-ABI build fits.
-            val packageKind = abi ?: "all-universal"
-            val flavorTag = if (variant.flavorName == "dev") "-dev" else ""
-            output.outputFileName =
-                "absorb-${variant.versionName}-${variant.versionCode}$flavorTag-$packageKind.apk"
+            if (variant.buildType.name != "debug") {
+                val packageKind = abi ?: "all-universal"
+                val flavorTag = if (variant.flavorName == "dev") "-dev" else ""
+                output.outputFileName =
+                    "absorb-${variant.versionName}-${variant.versionCode}$flavorTag-$packageKind.apk"
+            }
         }
     }
 }
@@ -157,6 +161,7 @@ dependencies {
 
     // SAF document moves for custom download folders (MainActivity.moveBookToSaf).
     implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("androidx.media:media:1.7.0")
 
     // Baseline armv8-a whisper engine for CPUs without dotprod/fp16 (Boox
     // Palma and friends); the plugin's Dart side picks it over the fast lib

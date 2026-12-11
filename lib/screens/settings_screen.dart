@@ -42,7 +42,7 @@ import '../services/settings_sync_service.dart';
 import '../screens/change_password_screen.dart';
 import '../screens/auth_sessions_screen.dart';
 import '../screens/transcription_settings_screen.dart';
-import '../main.dart' show applyThemeMode, applyTrustAllCerts, applyFlatBackground, applyColorSource, applyManualSeed, applyGradientIntensity, applyUseColorEverywhere, applyEinkModeTheme, applyOrientationLock, localeNotifier, flatNotifier, gradientIntensityNotifier, snappyTransitionsNotifier;
+import '../main.dart' show applyThemeMode, applyFlatBackground, applyColorSource, applyManualSeed, applyGradientIntensity, applyUseColorEverywhere, applyEinkModeTheme, applyOrientationLock, localeNotifier, flatNotifier, gradientIntensityNotifier, snappyTransitionsNotifier;
 import '../services/wording.dart';
 import '../utils/share_origin.dart';
 import '../widgets/settings_search.dart';
@@ -214,6 +214,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _localServerEnabled = false;
   String _localServerUrl = '';
   late final TextEditingController _localServerController;
+  // ignore: unused_field
   bool _trustAllCerts = false;
   bool _includePreReleases = false;
   String? _rmabBaseUrl;
@@ -1718,6 +1719,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         : l.sleepTimerSheetMinShort(m);
   }
 
+  // ignore: unused_element
   Future<void> _saveLocalServerUrl(AuthProvider auth, AppLocalizations l) async {
     final url = _localServerController.text.trim();
     if (url.isEmpty) return;
@@ -4577,78 +4579,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: _showNavHoldDialog,
                     ),
-                    const Divider(height: 1, indent: 16, endIndent: 16),
-                    SwitchListTile(
-                      title: Row(children: [
-                        Flexible(child: Text(l.localServer)),
-                        _infoIcon(l.localServerInfoTitle, l.localServerInfoContent),
-                      ]),
-                      subtitle: Text(
-                        _localServerEnabled
-                            ? (auth.useLocalServer
-                                ? l.localServerOnConnectedSubtitle
-                                : l.localServerOnRemoteSubtitle)
-                            : l.localServerOffSubtitle,
-                        style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-                      value: _localServerEnabled,
-                      onChanged: _loaded ? (v) {
-                        setState(() => _localServerEnabled = v);
-                        auth.setLocalServerConfig(enabled: v, url: _localServerUrl);
-                      } : null,
-                    ),
-                    if (_localServerEnabled) ...[
-                      const Divider(height: 1, indent: 16, endIndent: 16),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                        child: TextField(
-                          controller: _localServerController,
-                          decoration: InputDecoration(
-                            labelText: l.localServerUrlLabel,
-                            hintText: l.localServerUrlHint,
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                          onSubmitted: (_) => _saveLocalServerUrl(auth, l),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: FilledButton.icon(
-                            icon: const Icon(Icons.check_rounded, size: 18),
-                            label: Text(l.setTooltip),
-                            onPressed: () => _saveLocalServerUrl(auth, l),
-                          ),
-                        ),
-                      ),
-                      if (auth.useLocalServer) ...[
-                        const Divider(height: 1, indent: 16, endIndent: 16),
-                        ListTile(
-                          leading: Icon(Icons.check_circle_rounded, color: Colors.greenAccent.shade400),
-                          title: Text(l.localServerOnConnectedSubtitle),
-                          subtitle: Text(_localServerUrl,
-                            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-                        ),
-                      ],
-                    ],
-                    const Divider(height: 1, indent: 16, endIndent: 16),
-                    SwitchListTile(
-                      title: Row(children: [
-                        Flexible(child: Text(l.trustAllCertificates)),
-                        _infoIcon(l.trustAllCertificatesInfoTitle, l.trustAllCertificatesInfoContent),
-                      ]),
-                      subtitle: Text(
-                        _trustAllCerts
-                            ? l.trustAllCertificatesOnSubtitle
-                            : l.trustAllCertificatesOffSubtitle,
-                        style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-                      value: _trustAllCerts,
-                      onChanged: _loaded ? (v) async {
-                        setState(() => _trustAllCerts = v);
-                        await PlayerSettings.setTrustAllCerts(v);
-                        applyTrustAllCerts(v);
-                      } : null,
-                    ),
+                    
                     if (Platform.isAndroid) ...[
                       const Divider(height: 1, indent: 16, endIndent: 16),
                       SwitchListTile(
@@ -5232,6 +5163,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final otherAccounts = accounts.where((a) =>
       !(a.serverUrl == auth.serverUrl && a.username == auth.username)
     ).toList();
+    // ignore: unused_local_variable
     SavedAccount? activeAccount;
     for (final a in accounts) {
       if (a.serverUrl == auth.serverUrl && a.username == auth.username) {
@@ -5240,6 +5172,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
     }
 
+    // ignore: unused_local_variable
     final shortServer = auth.serverUrl?.replaceAll(RegExp(r'^https?://'), '').replaceAll(RegExp(r'/+$'), '') ?? '';
     final userType = auth.isRoot ? l.rootAdmin : auth.isAdmin ? l.admin : l.userFallback;
     final libraryCount = lib.libraries.length;
@@ -5270,17 +5203,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ]),
               const SizedBox(height: 6),
               Row(children: [
-                Icon(Icons.dns_rounded, size: 13, color: cs.onSurfaceVariant.withValues(alpha: 0.4)),
+                Icon(auth.isGuest ? Icons.person_outline_rounded : Icons.verified_user_rounded,
+                  size: 14, color: cs.primary),
                 const SizedBox(width: 6),
-                Expanded(child: Text(shortServer, style: tt.labelSmall?.copyWith(
-                  color: cs.onSurfaceVariant.withValues(alpha: 0.5)), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                if (activeAccount != null)
-                  InkResponse(
-                    onTap: () { Navigator.pop(ctx); _editServerConnection(context, activeAccount!); },
-                    radius: 22,
-                    child: Padding(padding: const EdgeInsets.all(6),
-                      child: Icon(Icons.edit_rounded, size: 18, color: cs.onSurfaceVariant.withValues(alpha: 0.7))),
-                  ),
+                Expanded(child: Text(
+                  auth.isGuest ? 'Guest Access • Browse & Play Free Books' : 'Listenly Account • Cloud Sync Enabled',
+                  style: tt.labelSmall?.copyWith(color: cs.primary, fontWeight: FontWeight.w600),
+                  maxLines: 1, overflow: TextOverflow.ellipsis)),
               ]),
               const SizedBox(height: 3),
               Row(children: [
@@ -5579,10 +5508,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           decoration: BoxDecoration(color: cs.onSurface.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(2)))),
         const SizedBox(height: 8),
         ListTile(
-          leading: Icon(Icons.dns_rounded, color: cs.primary),
-          title: Text(l.editServerConnectionAction),
-          onTap: () { Navigator.pop(ctx); _editServerConnection(context, account); }),
-        ListTile(
           leading: Icon(Icons.delete_outline_rounded, color: cs.error),
           title: Text(l.removeAccountAction, style: TextStyle(color: cs.error)),
           onTap: () { Navigator.pop(ctx); _removeAccount(context, account); }),
@@ -5593,6 +5518,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   /// Edit the URL and custom proxy headers for one saved account without
   /// losing its scoped data.
+  // ignore: unused_element
   Future<void> _editServerConnection(
       BuildContext context, SavedAccount account) async {
     final l = AppLocalizations.of(context)!;
@@ -5711,7 +5637,7 @@ Widget _serverKindTag(ColorScheme cs, TextTheme tt, bool bookOrbit) => Container
         borderRadius: BorderRadius.circular(4),
       ),
       child: Text(
-        bookOrbit ? 'absORB' : 'ABSorb',
+        'LISTENLY',
         style: tt.labelSmall?.copyWith(
           color: cs.onSurfaceVariant,
           fontWeight: FontWeight.w600,

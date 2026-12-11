@@ -45,7 +45,9 @@ class AbsorbingCardState extends State<AbsorbingCard> with AutomaticKeepAliveCli
     if (colorSourceNotifier.value == 'manual' && useColorEverywhereNotifier.value) {
       return manualColorScheme(manualSeedNotifier.value, Theme.of(context).brightness);
     }
-    return _rawCoverScheme;
+    if (_rawCoverScheme != null) return _rawCoverScheme;
+    final palette = bookPaletteFor(_title, _author);
+    return ColorScheme.fromSeed(seedColor: palette.primary, brightness: Theme.of(context).brightness);
   }
   ImageProvider? _coverProvider; // cached for re-deriving on theme change
   String? _coverProviderIdentity;
@@ -667,11 +669,22 @@ class AbsorbingCardState extends State<AbsorbingCard> with AutomaticKeepAliveCli
       },
       child: Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: accent.withValues(alpha: 0.15), width: 1),
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(
+          color: isDark ? Colors.white.withValues(alpha: 0.12) : accent.withValues(alpha: 0.22),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.08),
+            blurRadius: 24,
+            spreadRadius: -4,
+            offset: const Offset(0, 8),
+          ),
+        ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(23),
+        borderRadius: BorderRadius.circular(25),
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -727,6 +740,14 @@ class AbsorbingCardState extends State<AbsorbingCard> with AutomaticKeepAliveCli
                       placeholder: (_, __) => Container(color: isDark ? Colors.black : Colors.white),
                       errorWidget: (_, __, ___) => Container(color: isDark ? Colors.black : Colors.white),
                     ),
+            )
+          else
+            // Atmospheric ambient lighting when no cover image file is available
+            RepaintBoundary(
+              child: AmbientMeshBackground(
+                colors: bookPaletteFor(_title, _author).gradientColors,
+                isDark: isDark,
+              ),
             ),
           // Layer 2: Scrim
           Positioned.fill(
@@ -920,8 +941,8 @@ class AbsorbingCardState extends State<AbsorbingCard> with AutomaticKeepAliveCli
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(16),
                             boxShadow: [
-                              BoxShadow(color: Colors.black.withValues(alpha: isDark ? 0.5 : 0.15), blurRadius: 20, spreadRadius: -2, offset: const Offset(0, 6)),
-                              BoxShadow(color: accent.withValues(alpha: 0.15), blurRadius: 30, spreadRadius: -5),
+                              BoxShadow(color: Colors.black.withValues(alpha: isDark ? 0.6 : 0.22), blurRadius: 28, spreadRadius: -2, offset: const Offset(0, 12)),
+                              BoxShadow(color: accent.withValues(alpha: isDark ? 0.38 : 0.22), blurRadius: 36, spreadRadius: -2, offset: const Offset(0, 6)),
                             ],
                           ),
                           child: RepaintBoundary(
@@ -1028,11 +1049,22 @@ class AbsorbingCardState extends State<AbsorbingCard> with AutomaticKeepAliveCli
                                                 width: 72, height: 72,
                                                 decoration: BoxDecoration(
                                                   shape: BoxShape.circle,
-                                                  color: Colors.black.withValues(alpha: 0.45),
+                                                  color: Colors.black.withValues(alpha: 0.50),
+                                                  border: Border.all(
+                                                    color: accent.withValues(alpha: 0.40),
+                                                    width: 1.5,
+                                                  ),
+                                                  boxShadow: [
+                                                    BoxShadow(
+                                                      color: accent.withValues(alpha: 0.35),
+                                                      blurRadius: 20,
+                                                      spreadRadius: -2,
+                                                    ),
+                                                  ],
                                                 ),
                                                 child: Icon(
                                                   coverPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                                                  size: 42, color: accent,
+                                                  size: 44, color: accent,
                                                 ),
                                               ),
                                             ),

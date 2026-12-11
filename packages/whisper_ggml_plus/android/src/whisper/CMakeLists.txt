@@ -57,6 +57,21 @@ if (ATOMIC_LIB)
 endif()
 
 if (ANDROID)
+    # Link the Android C++ shared runtime (libc++_shared.so).
+    #
+    # WHY a linker flag instead of find_library() or TARGET c++_shared:
+    #   - TARGET c++_shared is only created by the NDK toolchain when using the
+    #     new-style CMake Android integration; it is absent with cmake 3.22 + NDK 27.
+    #   - find_library(... c++) resolves to the Windows-host
+    #     toolchains/llvm/prebuilt/windows-x86_64/lib/libc++.a — a Windows PE
+    #     archive that ld.lld (targeting aarch64-android) rejects as
+    #     "neither ET_REL nor LLVM bitcode".
+    #   - Passing -lc++_shared as a raw linker flag lets ld.lld resolve it through
+    #     the already-configured NDK sysroot (--sysroot=.../sysroot), where the
+    #     correct ARM64 libc++_shared.so lives at
+    #     usr/lib/aarch64-linux-android/libc++_shared.so.
+    target_link_options(whisper_flutter PRIVATE -lc++_shared)
+
     target_link_options(whisper_flutter PRIVATE
         $<$<OR:$<STREQUAL:${ANDROID_ABI},arm64-v8a>,$<STREQUAL:${ANDROID_ABI},x86_64>>:LINKER:-z,max-page-size=16384>
         $<$<OR:$<STREQUAL:${ANDROID_ABI},arm64-v8a>,$<STREQUAL:${ANDROID_ABI},x86_64>>:LINKER:-z,common-page-size=16384>

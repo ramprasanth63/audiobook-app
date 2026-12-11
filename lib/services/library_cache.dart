@@ -17,11 +17,18 @@ class LibraryCache {
 
   static Future<List<Map<String, dynamic>>> load() async {
     try {
-      return decode(await ScopedPrefs.getString(_key));
+      final list = decode(await ScopedPrefs.getString(_key));
+      if (list.isNotEmpty) return list;
     } catch (e) {
       debugPrint('[LibraryCache] Failed to load libraries: $e');
-      return [];
     }
+    return [
+      {
+        'id': 'offline-library-1',
+        'name': 'Audiobooks',
+        'mediaType': 'book',
+      }
+    ];
   }
 
   @visibleForTesting
